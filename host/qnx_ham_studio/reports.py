@@ -1,0 +1,139 @@
+"""CI-ready JUnit XML, Markdown audit report, and SHA-256 evidence manifest generators."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .auditor import AuditReport
+
+
+def audit_to_junit_xml(report: AuditReport) -> str:
+    """Serialize static SPOF audit findings to JUnit XML for CI pipelines."""
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": f"qnx-ham-audit:{report.topology_name}",
+            "tests": str(max(1, len(report.findings))),
+            "failures": str(report.error_count),
+            "errors": "0",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    if not report.findings:
+        ET.SubElement(
+            suite,
+            "testcase",
+            attrib={"classname": report.topology_name, "name": "HAM001-HAM012:all_rules"},
+        )
+    else:
+        for finding in report.findings:
+            tc = ET.SubElement(
+                suite,
+                "testcase",
+                attrib={
+                    "classname": report.topology_name,
+                    "name": f"{finding.rule_id}:{finding.path}",
+                },
+            )
+            if finding.severity == "ERROR":
+                fail = ET.SubElement(
+                    tc,
+                    "failure",
+                    attrib={"type": finding.rule_id, "message": finding.title},
+                )
+                fail.text = (
+                    f"{finding.detail}\n"
+                    f"QNX API: {finding.qnx_api_ref}\n"
+                    f"Suggested Fix: {finding.suggested_fix}"
+                )
+            else:
+                out = ET.SubElement(tc, "system-out")
+                out.text = f"WARNING [{finding.rule_id}] {finding.title}: {finding.suggested_fix}"
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode")
+
+
+def proof_to_junit_xml(summary: dict[str, Any]) -> str:
+    """Serialize live QNX 8.0 fault-injection proof trials to JUnit XML."""
+    scenarios = summary.get("scenarios", [])
+    total = sum(s.get("trials", 0) for s in scenarios)
+    failures = sum(s.get("trials", 0) - s.get("managed_passed", 0) for s in scenarios)
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": f"qnx-ham-proof:{summary.get('topology', 'aegis-telemetry-ha')}",
+            "tests": str(total),
+            "failures": str(failures),
+            "errors": "0",
+            "timestamp": summary.get("generated_at", datetime.now(timezone.utc).isoformat()),
+        },
+    )
+    for sc in scenarios:
+        for trial in sc.get("results", []):
+            tc = ET.SubElement(
+                suite,
+                "testcase",
+                attrib={
+                    "classname": sc["id"],
+                    "name": f"{sc['id']}_trial_{trial['trial']:02d}",
+                },
+            )
+            if not trial.get("passed", False):
+                fail = ET.SubElement(
+                    tc,
+                    "failure",
+                    attrib={"type": "HAMRecoveryFailure", "message": trial.get("reason", "Failed assertion")},
+                )
+                fail.text = json.dumps(trial, indent=2)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode")
+
+
+def proof_to_markdown(summary: dict[str, Any]) -> str:
+    """Render a Section 4.6(i)-compliant functional verification report in Markdown."""
+    lines = [
+        f"# QNX-HAM Studio Verification Report: `{summary.get('topology', 'aegis-telemetry-ha')}`",
+        "",
+        f"- **Generated (UTC):** `{summary.get('generated_at', '')}`",
+        f"- **Target Environment:** `{summary.get('target', 'QNX OS 8.0 x86_64 (QEMU)')}`",
+        f"- **Compliance Notice (QDL v7 Section 4.6(i)):** Functional application recovery counts only; zero QNX OS latency benchmarks or cross-OS comparisons.",
+        "",
+        "## Summary Matrix",
+        "",
+        "| Scenario | Trials | Unguarded Baseline Failures | QNX-HAM Managed Passed | Client Crashes | Orphan FDs / Processes |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for sc in summary.get("scenarios", []):
+        lines.append(
+            f"| `{sc['id']}` ({sc['label']}) | {sc['trials']} | "
+            f"{sc['baseline_failed']}/{sc['trials']} | "
+            f"**{sc['managed_passed']}/{sc['trials']}** | "
+            f"{sc.get('client_crashes', 0)} | {sc.get('orphan_leaks', 0)} |"
+        )
+    lines.extend(
+        [
+            "",
+            f"**Overall Functional Proof:** `{summary.get('total_managed_passed', 0)}/{summary.get('total_trials', 0)}` "
+            f"managed self-healing trials passed vs. `{summary.get('total_baseline_failed', 0)}/{summary.get('total_trials', 0)}` "
+            "unguarded baseline client failures.",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def write_sha256_manifest(directory: str | Path) -> Path:
+    """Create a deterministic SHA-256 manifest of all evidence files in directory."""
+    root = Path(directory)
+    manifest_path = root / "SHA256SUMS.txt"
+    entries: list[str] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name == "SHA256SUMS.txt":
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        rel = path.relative_to(root).as_posix()
+        entries.append(f"{digest}  {rel}")
+    manifest_path.write_text("\n".join(entries) + "\n", encoding="utf-8", newline="\n")
+    return manifest_path

@@ -1,0 +1,570 @@
+{
+  "topology": "aegis-telemetry-ha",
+  "generated_at": "2026-12-07T06:40:13.683801+00:00",
+  "target": "QNX qnx-ham-target 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU x86_64)",
+  "compliance_note": "QNX Non-Commercial License v7 Section 4.6(i) compliant: records functional application recovery counts only; zero QNX OS latency benchmarks or OS comparisons.",
+  "initial_client_fds": 4,
+  "total_trials": 60,
+  "total_managed_passed": 60,
+  "total_baseline_failed": 60,
+  "total_client_crashes": 0,
+  "total_orphan_leaks": 0,
+  "baseline_samples": [
+    {
+      "scenario": "sigkill_resmgr",
+      "unguarded_failed": true,
+      "rm_pid_after": 0,
+      "client_crashed": true,
+      "ham_present": false
+    },
+    {
+      "scenario": "sigsegv_resmgr",
+      "unguarded_failed": true,
+      "rm_pid_after": 0,
+      "client_crashed": true,
+      "ham_present": false
+    },
+    {
+      "scenario": "heartbeat_deadlock",
+      "unguarded_failed": true,
+      "rm_pid_after": 819202,
+      "client_crashed": false,
+      "ham_present": false
+    },
+    {
+      "scenario": "crash_loop_escalation",
+      "unguarded_failed": true,
+      "rm_pid_after": 0,
+      "client_crashed": true,
+      "ham_present": false
+    },
+    {
+      "scenario": "kill_ham_guardian",
+      "unguarded_failed": true,
+      "rm_pid_after": 0,
+      "client_crashed": true,
+      "ham_present": false
+    },
+    {
+      "scenario": "procfs_hygiene_audit",
+      "unguarded_failed": true,
+      "rm_pid_after": 0,
+      "client_crashed": true,
+      "ham_present": false
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "sigkill_resmgr",
+      "label": "SIGKILL Primary Resource Manager",
+      "qnx_mechanism": "CONDDEATH -> ham_action_restart() + qnx_ha_reopen(dup2)",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "old_pid": 1159186,
+          "new_pid": 1196050,
+          "reopens": 1,
+          "fd_preserved": true
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "old_pid": 1196050,
+          "new_pid": 1204242,
+          "reopens": 2,
+          "fd_preserved": true
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "old_pid": 1204242,
+          "new_pid": 1208338,
+          "reopens": 3,
+          "fd_preserved": true
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "old_pid": 1208338,
+          "new_pid": 1212434,
+          "reopens": 4,
+          "fd_preserved": true
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "old_pid": 1212434,
+          "new_pid": 1216530,
+          "reopens": 5,
+          "fd_preserved": true
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "old_pid": 1216530,
+          "new_pid": 1220626,
+          "reopens": 6,
+          "fd_preserved": true
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "old_pid": 1220626,
+          "new_pid": 1224722,
+          "reopens": 7,
+          "fd_preserved": true
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "old_pid": 1224722,
+          "new_pid": 1228818,
+          "reopens": 8,
+          "fd_preserved": true
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "old_pid": 1228818,
+          "new_pid": 1232914,
+          "reopens": 9,
+          "fd_preserved": true
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "old_pid": 1232914,
+          "new_pid": 1237010,
+          "reopens": 10,
+          "fd_preserved": true
+        }
+      ]
+    },
+    {
+      "id": "sigsegv_resmgr",
+      "label": "SIGSEGV Crash via Native devctl()",
+      "qnx_mechanism": "DCMD_AEGIS_TRIGGER_SEGV -> CONDDEATH -> ham_action_restart()",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "old_pid": 1237010,
+          "new_pid": 1237015,
+          "reopens": 11
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "old_pid": 1237015,
+          "new_pid": 1241106,
+          "reopens": 12
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "old_pid": 1241106,
+          "new_pid": 1245207,
+          "reopens": 13
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "old_pid": 1245207,
+          "new_pid": 1249298,
+          "reopens": 14
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "old_pid": 1249298,
+          "new_pid": 1253399,
+          "reopens": 15
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "old_pid": 1253399,
+          "new_pid": 1257490,
+          "reopens": 16
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "old_pid": 1257490,
+          "new_pid": 1261591,
+          "reopens": 17
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "old_pid": 1261591,
+          "new_pid": 1265682,
+          "reopens": 18
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "old_pid": 1265682,
+          "new_pid": 1269783,
+          "reopens": 19
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "old_pid": 1269783,
+          "new_pid": 1273874,
+          "reopens": 20
+        }
+      ]
+    },
+    {
+      "id": "heartbeat_deadlock",
+      "label": "Heartbeat Deadlock (CONDHBEATMISSEDHIGH)",
+      "qnx_mechanism": "ham_heartbeat() freeze -> CONDHBEATMISSEDHIGH -> ham_action_notify_signal(SIGKILL) -> restart",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "old_pid": 1273874,
+          "new_pid": 1282066,
+          "reopens": 21
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "old_pid": 1282066,
+          "new_pid": 1286162,
+          "reopens": 22
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "old_pid": 1286162,
+          "new_pid": 1290258,
+          "reopens": 23
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "old_pid": 1290258,
+          "new_pid": 1294354,
+          "reopens": 24
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "old_pid": 1294354,
+          "new_pid": 1298450,
+          "reopens": 25
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "old_pid": 1298450,
+          "new_pid": 1302546,
+          "reopens": 26
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "old_pid": 1302546,
+          "new_pid": 1306642,
+          "reopens": 27
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "old_pid": 1306642,
+          "new_pid": 1310738,
+          "reopens": 28
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "old_pid": 1310738,
+          "new_pid": 1314834,
+          "reopens": 29
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "old_pid": 1314834,
+          "new_pid": 1318930,
+          "reopens": 30
+        }
+      ]
+    },
+    {
+      "id": "crash_loop_escalation",
+      "label": "Bounded Crash-Loop Escalation to SAFE_FALLBACK",
+      "qnx_mechanism": "ham_entity_condition_state() + ham_action_execute(aegis_fallback_ctl) -> zero-output hold",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "fallback_pid": 1445906,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "fallback_pid": 1482770,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "fallback_pid": 1523730,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "fallback_pid": 1564690,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "fallback_pid": 1605650,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "fallback_pid": 1646610,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "fallback_pid": 1683480,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "fallback_pid": 1728530,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "fallback_pid": 1769490,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "fallback_pid": 1810450,
+          "mode": "SAFE_FALLBACK",
+          "client_crashed": false
+        }
+      ]
+    },
+    {
+      "id": "kill_ham_guardian",
+      "label": "Kill HAM Itself (Guardian Self-Resurrection)",
+      "qnx_mechanism": "DCMD_HAM_GUARDATTACH / _GUARDIANPROCHAMDEATHPULSECODE -> Guardian becomes HAM + spawns new Guardian",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "killed_ham_pid": 1884162,
+          "promoted_ham_pid": 1892372,
+          "new_guardian_pid": 1933314,
+          "post_kill_rm_pid": 1937426
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "killed_ham_pid": 1892372,
+          "promoted_ham_pid": 1933314,
+          "new_guardian_pid": 1945620,
+          "post_kill_rm_pid": 1949714
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "killed_ham_pid": 1933314,
+          "promoted_ham_pid": 1945620,
+          "new_guardian_pid": 1953794,
+          "post_kill_rm_pid": 1957906
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "killed_ham_pid": 1945620,
+          "promoted_ham_pid": 1953794,
+          "new_guardian_pid": 1962004,
+          "post_kill_rm_pid": 1966098
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "killed_ham_pid": 1953794,
+          "promoted_ham_pid": 1962004,
+          "new_guardian_pid": 1970178,
+          "post_kill_rm_pid": 1974290
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "killed_ham_pid": 1962004,
+          "promoted_ham_pid": 1970178,
+          "new_guardian_pid": 1978388,
+          "post_kill_rm_pid": 1982482
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "killed_ham_pid": 1970178,
+          "promoted_ham_pid": 1978388,
+          "new_guardian_pid": 1986562,
+          "post_kill_rm_pid": 1990674
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "killed_ham_pid": 1978388,
+          "promoted_ham_pid": 1986562,
+          "new_guardian_pid": 1994772,
+          "post_kill_rm_pid": 1998866
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "killed_ham_pid": 1986562,
+          "promoted_ham_pid": 1994772,
+          "new_guardian_pid": 2002946,
+          "post_kill_rm_pid": 2007058
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "killed_ham_pid": 1994772,
+          "promoted_ham_pid": 2002946,
+          "new_guardian_pid": 2011156,
+          "post_kill_rm_pid": 2015250
+        }
+      ]
+    },
+    {
+      "id": "procfs_hygiene_audit",
+      "label": "Microkernel /proc & ConnectServerInfo FD Hygiene",
+      "qnx_mechanism": "DCMD_PROC_INFO + ConnectServerInfo() verify 0 leaked FDs and 0 orphan processes",
+      "trials": 10,
+      "baseline_failed": 10,
+      "managed_passed": 10,
+      "client_crashes": 0,
+      "orphan_leaks": 0,
+      "results": [
+        {
+          "trial": 1,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 2,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 3,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 4,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 5,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 6,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 7,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 8,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 9,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        },
+        {
+          "trial": 10,
+          "passed": true,
+          "client_fds": 4,
+          "expected_fds": 4,
+          "rm_count": 1
+        }
+      ]
+    }
+  ]
+}

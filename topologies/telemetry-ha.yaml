@@ -1,0 +1,79 @@
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: aegis-telemetry-ha
+  target: qnx800-x86_64-qemu
+  description: >-
+    Self-healing QNX OS 8.0 microkernel telemetry Resource Manager monitored by
+    native HAM (with Guardian mirroring) and a zero-crash HA recovery client.
+
+ham:
+  binary: /usr/sbin/ham
+  guardian: true
+  verbosity: 2
+
+entities:
+  - id: aegis_sensor_rm
+    name: aegis_sensor_rm
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_sensor_rm
+    args:
+      - "-p"
+      - "/dev/aegis/telemetry"
+      - "-i"
+      - "1000"
+    self_attach: true
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        notify_pulse: true
+        escalate_to: aegis_fallback_ctl
+      on_heartbeat_missed:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        notify_pulse: true
+        escalate_to: aegis_fallback_ctl
+
+  - id: aegis_fallback_ctl
+    name: aegis_fallback_ctl
+    kind: fallback
+    mount_path: /dev/aegis/telemetry
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_fallback_ctl
+    args:
+      - "-p"
+      - "/dev/aegis/telemetry"
+    self_attach: false
+    heartbeat:
+      enabled: false
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery: {}
+
+clients:
+  - id: aegis_ctrl_client
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_ctrl_client
+    target_entity: aegis_sensor_rm
+    target_path: /dev/aegis/telemetry
+    use_ha_reopen: true
+    recovery_retries: 10
+    retry_backoff_ms: 250
+    poll_interval_ms: 300
+
+verification:
+  trials_per_scenario: 10
+  scenarios:
+    - sigkill_resmgr
+    - sigsegv_resmgr
+    - heartbeat_deadlock
+    - crash_loop_escalation
+    - kill_ham_guardian
+    - procfs_hygiene_audit

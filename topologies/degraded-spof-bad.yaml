@@ -1,0 +1,64 @@
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: degraded-spof-bad
+  target: qnx800-x86_64-qemu
+  description: >-
+    Intentionally flawed QNX 8.0 HA topology demonstrating all deterministic
+    SPOF & HAMHBEATMIN audit rules, CI exit code gating, and YAML patch repair.
+
+ham:
+  binary: /usr/sbin/ham
+  guardian: false
+  verbosity: 1
+
+entities:
+  - id: brake_sensor_rm
+    name: brake_sensor_rm
+    kind: resource_manager
+    mount_path: /var/tmp/brake_sensor
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_sensor_rm
+    args: []
+    self_attach: true
+    heartbeat:
+      enabled: true
+      interval_ms: 250
+      low_missed: 3
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 0
+        window_sec: 10
+        notify_pulse: false
+        escalate_to: nonexistent_fallback
+      on_heartbeat_missed:
+        action: restart
+        max_restarts: 15
+        window_sec: 30
+        notify_pulse: false
+
+  - id: brake_safe_fallback
+    name: brake_safe_fallback
+    kind: fallback
+    mount_path: /dev/other/path
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_fallback_ctl
+    args: []
+    self_attach: false
+    heartbeat:
+      enabled: false
+    recovery: {}
+
+clients:
+  - id: brake_ecu_client
+    binary: /data/home/qnxuser/qnx_ham_studio/aegis_ctrl_client
+    target_entity: brake_sensor_rm
+    target_path: /dev/aegis/wrong_path
+    use_ha_reopen: false
+    recovery_retries: 1
+    retry_backoff_ms: 50
+    poll_interval_ms: 200
+
+verification:
+  trials_per_scenario: 5
+  scenarios:
+    - sigkill_resmgr

@@ -1,0 +1,210 @@
+"""Command-line interface for QNX-HAM Studio (`qnx-ham`)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
+from .auditor import audit_topology
+from .codegen import write_scaffold
+from .reports import audit_to_junit_xml, proof_to_junit_xml, proof_to_markdown, write_sha256_manifest
+from .schema import load_topology
+from .verifier import run_full_proof_suite
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    path = Path(args.topology)
+    raw = path.read_text(encoding="utf-8")
+    spec = load_topology(path)
+    report = audit_topology(spec, raw)
+
+    if args.junit:
+        Path(args.junit).write_text(audit_to_junit_xml(report), encoding="utf-8")
+    if args.write_repaired:
+        Path(args.write_repaired).write_text(report.repaired_yaml, encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        status = "PASS" if report.passed else "FAIL"
+        print(
+            f"[{status}] topology={report.topology_name} "
+            f"errors={report.error_count} warnings={report.warning_count}"
+        )
+        for f in report.findings:
+            print(f"  - [{f.severity}] {f.rule_id} @ {f.path}: {f.title}")
+            print(f"      QNX API: {f.qnx_api_ref}")
+            print(f"      Fix:     {f.suggested_fix}")
+        if args.diff and report.unified_diff:
+            print("\n--- Suggested Repair Patch ---")
+            print(report.unified_diff)
+        advice = explain_audit_report(report)
+        print(f"\nVerdict: {advice['verdict']} | {advice['headline']}")
+
+    if not report.passed:
+        return 1
+    if args.strict and report.warning_count > 0:
+        return 1
+    return 0
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+    path = Path(args.topology)
+    spec = load_topology(path)
+    written = write_scaffold(spec, args.out)
+    if args.json:
+        print(json.dumps({k: str(v) for k, v in written.items()}, indent=2))
+    else:
+        print(f"Generated QNX 8.0 C11 HAM/libha scaffold in {Path(args.out).resolve()}:")
+        for name, fpath in written.items():
+            print(f"  - {name} ({fpath.stat().st_size} bytes)")
+    return 0
+
+
+def cmd_synthesize(args: argparse.Namespace) -> int:
+    res = synthesize_topology_from_prompt(args.prompt)
+    if args.out:
+        Path(args.out).write_text(res["yaml"], encoding="utf-8")
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"[{res['mode']}] {res['summary']}")
+        if args.out:
+            print(f"Saved topology to {args.out}")
+        else:
+            print("\n" + res["yaml"])
+    return 0
+
+
+def cmd_check_evidence(args: argparse.Namespace) -> int:
+    evidence_dir = Path(args.evidence_dir)
+    summary_path = evidence_dir / "proof_summary.json"
+    if not summary_path.exists():
+        print(f"Error: {summary_path} not found.", file=sys.stderr)
+        return 2
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    if args.junit:
+        Path(args.junit).write_text(proof_to_junit_xml(summary), encoding="utf-8")
+    if args.markdown:
+        Path(args.markdown).write_text(proof_to_markdown(summary), encoding="utf-8")
+    if args.manifest:
+        write_sha256_manifest(evidence_dir)
+
+    passed = summary.get("total_managed_passed", 0)
+    total = summary.get("total_trials", 0)
+    baseline_failed = summary.get("total_baseline_failed", 0)
+    print(
+        f"Evidence Check: managed={passed}/{total} passed, "
+        f"unguarded_baseline_failures={baseline_failed}/{total}"
+    )
+    return 0 if (total > 0 and passed == total) else 1
+
+
+def cmd_run_proof(args: argparse.Namespace) -> int:
+    from .qemu_bridge import QemuConfig, default_qemu_binary
+
+    cfg = QemuConfig(
+        qemu_binary=args.qemu_bin or default_qemu_binary(),
+        vm_dir=args.vm_dir,
+        serial_port=args.serial_port,
+        agent_port=args.agent_port,
+    )
+    summary = run_full_proof_suite(
+        out_dir=args.out,
+        trials_per_scenario=args.trials,
+        qemu_cfg=cfg,
+    )
+    passed = summary["total_managed_passed"]
+    total = summary["total_trials"]
+    base_fail = summary["total_baseline_failed"]
+    print(
+        f"Live QNX 8.0 Proof Suite Complete: managed={passed}/{total} passed, "
+        f"unguarded_baseline_failures={base_fail}/{total}, "
+        f"client_crashes={summary['total_client_crashes']}, "
+        f"orphan_leaks={summary['total_orphan_leaks']}"
+    )
+    return 0 if (total > 0 and passed == total) else 1
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from .server import create_app
+
+    app = create_app(
+        repo_root=Path(args.repo_root).resolve(),
+        mode=args.mode,
+        qemu_host=args.qemu_host,
+        qemu_port=args.qemu_port,
+    )
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="qnx-ham",
+        description="QNX-HAM Studio CLI: audit, generate, verify, and inspect QNX 8.0 HAM/libha topologies.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_audit = sub.add_parser("audit", help="Run 12-rule QNX 8.0 HAM/libha static SPOF audit")
+    p_audit.add_argument("topology", help="Path to ha-topology.yaml")
+    p_audit.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_audit.add_argument("--diff", action="store_true", help="Show unified YAML repair diff")
+    p_audit.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
+    p_audit.add_argument("--junit", help="Write JUnit XML report to path")
+    p_audit.add_argument("--write-repaired", help="Write auto-repaired YAML to path")
+    p_audit.set_defaults(func=cmd_audit)
+
+    p_gen = sub.add_parser("generate", help="Generate QNX 8.0 C11 (libham/libha) scaffold + Makefile")
+    p_gen.add_argument("topology", help="Path to ha-topology.yaml")
+    p_gen.add_argument("-o", "--out", required=True, help="Output directory")
+    p_gen.add_argument("--json", action="store_true", help="Emit JSON summary")
+    p_gen.set_defaults(func=cmd_generate)
+
+    p_syn = sub.add_parser("synthesize", help="Synthesize a verified ha-topology.yaml from natural language")
+    p_syn.add_argument("prompt", help="Natural-language resilience requirement")
+    p_syn.add_argument("-o", "--out", help="Optional output YAML path")
+    p_syn.add_argument("--json", action="store_true", help="Emit JSON response")
+    p_syn.set_defaults(func=cmd_synthesize)
+
+    p_ev = sub.add_parser("check-evidence", help="Verify recorded QNX 8.0 proof evidence and export CI reports")
+    p_ev.add_argument("evidence_dir", help="Path to evidence directory containing proof_summary.json")
+    p_ev.add_argument("--junit", help="Write JUnit XML report")
+    p_ev.add_argument("--markdown", help="Write Markdown verification report")
+    p_ev.add_argument("--manifest", action="store_true", help="Regenerate SHA256SUMS.txt")
+    p_ev.set_defaults(func=cmd_check_evidence)
+
+    p_proof = sub.add_parser("run-proof", help="Execute live multi-trial fault-injection proof suite on QNX 8.0 QEMU")
+    p_proof.add_argument("-o", "--out", default="evidence/qnx800-x86_64-qemu", help="Evidence output directory")
+    p_proof.add_argument("--trials", type=int, default=10, help="Trials per scenario (default: 10 -> 60 total)")
+    p_proof.add_argument("--vm-dir", default=str(Path.home() / "qnx-vm" / "qnx800-ham-qemu"))
+    p_proof.add_argument("--qemu-bin", default=None)
+    p_proof.add_argument("--serial-port", type=int, default=4444)
+    p_proof.add_argument("--agent-port", type=int, default=5555)
+    p_proof.set_defaults(func=cmd_run_proof)
+
+    p_srv = sub.add_parser("serve", help="Launch the QNX-HAM Studio Web Workbench")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8080)
+    p_srv.add_argument("--mode", choices=["replay", "live"], default="replay")
+    p_srv.add_argument("--qemu-host", default="127.0.0.1")
+    p_srv.add_argument("--qemu-port", type=int, default=5555)
+    p_srv.add_argument("--repo-root", default=".")
+    p_srv.set_defaults(func=cmd_serve)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,191 @@
+=== scenarios_1_to_3_restart_and_deadlock ===
+attached","detail":"armed_for_restart"}
+{"ts_s":69,"component":"aegis_ctrl_client","pid":1171477,"gen":30,"event":"client_reconnected","detail":"old_srv=1310738 new_srv=1314834 fd=3 mode=PRIMARY attempts=1"}
+{"ts_s":69,"component":"aegis_sensor_rm","pid":1314834,"gen":30,"event":"heartbeat_frozen","detail":"CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s":71,"component":"aegis_sensor_rm","pid":1318930,"gen":31,"event":"rm_started","detail":"managed_by_ham"}
+{"ts_s":71,"component":"aegis_sensor_rm","pid":1318930,"gen":31,"event":"ham_attached","detail":"armed_for_restart"}
+{"ts_s":72,"component":"aegis_ctrl_client","pid":1171477,"gen":31,"event":"client_reconnected","detail":"old_srv=1314834 new_srv=1318930 fd=3 mode=PRIMARY attempts=1"}
+32.013048071s: Ham: Entity "aegis_sensor_rm" with pid: 1310738 died
+32.013812144s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+32.016930613s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl
+32.017221105s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+32.024761653s: Ham: Deleting aegis_sensor_rm
+32.076277738s: Ham: Attach Self Entity Request: aegis_sensor_rm
+32.077446807s: Ham: Attached Self Entity: aegis_sensor_rm
+32.078672160s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+32.078948423s: Ham: Condition Added: aegis_sensor_rm/on_death
+32.079210120s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+32.079363088s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+32.079584355s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_restart
+32.079937320s: Ham: Action Added: aegis_sensor_rm/on_death/log_restart
+32.080180828s: Ham: Action Restart Add Request: aegis_sensor_rm/on_death/restart_primary
+32.080344215s: Ham: Action Restart Added: aegis_sensor_rm/on_death/restart_primary
+32.080563307s: Ham: Action Add Fail Request: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+32.080742021s: Ham: Action Fail Added: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+32.080968954s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_primary_dev
+32.081139178s: Ham: Action Added: aegis_sensor_rm/on_death/wait_primary_dev
+32.081358288s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+32.081516000s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+32.081737053s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+32.081891013s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+32.082090963s: Ham: Entity State Change Request: aegis_sensor_rm
+32.082609968s: Ham: Entity State Changed: aegis_sensor_rm
+32.108856093s: Ham: Received heartbeat from Entity aegis_sensor_rm
+33.109341572s: Ham: Entity aegis_sensor_rm missed heartbeat: severity low
+34.209462788s: Ham: Entity aegis_sensor_rm missed heartbeat: severity high
+34.210483779s: User: aegis_sensor_rm/on_hb_missed_high/log_hb_miss: CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL
+34.210701642s: Ham: Notify signal signum/code/value:9/0/0 to pid: 1314834
+34.211800496s: Ham: Received process Death Pulse code 3
+34.212125751s: Ham: Process Pid 1314834 died
+34.212304779s: Ham: Entity "aegis_sensor_rm" with pid: 1314834 died
+34.212899968s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+34.215378601s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl
+34.215546201s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+34.223039662s: Ham: Deleting aegis_sensor_rm
+34.274401196s: Ham: Attach Self Entity Request: aegis_sensor_rm
+34.275136024s: Ham: Attached Self Entity: aegis_sensor_rm
+34.276083121s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+34.276288234s: Ham: Condition Added: aegis_sensor_rm/on_death
+34.276506322s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+34.276648021s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+34.276844672s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_restart
+34.276984008s: Ham: Action Added: aegis_sensor_rm/on_death/log_restart
+34.277178005s: Ham: Action Restart Add Request: aegis_sensor_rm/on_death/restart_primary
+34.277315180s: Ham: Action Restart Added: aegis_sensor_rm/on_death/restart_primary
+34.277501145s: Ham: Action Add Fail Request: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+34.277639867s: Ham: Action Fail Added: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+34.277833085s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_primary_dev
+34.278107491s: Ham: Action Added: aegis_sensor_rm/on_death/wait_primary_dev
+34.278320093s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+34.278453941s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+34.278646494s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+34.278778920s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+34.278955586s: Ham: Entity State Change Request: aegis_sensor_rm
+34.279310897s: Ham: Entity State Changed: aegis_sensor_rm
+34.309428304s: Ham: Received heartbeat from Entity aegis_sensor_rm
+34.767405222s: Ham: Received process Death Pulse code 3
+34.767656451s: Ham: Process Pid 1318935 died
+
+=== scenario_4_crash_loop_escalation ===
+14.995912652s: Ham: Received process Death Pulse code 3
+14.996141960s: Ham: Process Pid 1785874 died
+15.060607088s: Ham: Attach Self Entity Request: aegis_sensor_rm
+15.061423853s: Ham: Attached Self Entity: aegis_sensor_rm
+15.062713475s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+15.062941031s: Ham: Condition Added: aegis_sensor_rm/on_death
+15.063217003s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+15.063375037s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+15.063593329s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_restart
+15.063733406s: Ham: Action Added: aegis_sensor_rm/on_death/log_restart
+15.063927498s: Ham: Action Restart Add Request: aegis_sensor_rm/on_death/restart_primary
+15.064118144s: Ham: Action Restart Added: aegis_sensor_rm/on_death/restart_primary
+15.064311846s: Ham: Action Add Fail Request: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+15.064451964s: Ham: Action Fail Added: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+15.064648868s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_primary_dev
+15.064781384s: Ham: Action Added: aegis_sensor_rm/on_death/wait_primary_dev
+15.064970012s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+15.065103632s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+15.065298911s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+15.065434520s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+15.065768221s: Ham: Entity State Change Request: aegis_sensor_rm
+15.066218933s: Ham: Entity State Changed: aegis_sensor_rm
+15.162101096s: Ham: Received heartbeat from Entity aegis_sensor_rm
+15.388187063s: Ham: Received process Death Pulse code 3
+15.388460243s: Ham: Process Pid 1794066 died
+15.388604430s: Ham: Entity "aegis_sensor_rm" with pid: 1794066 died
+15.389670262s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+15.392338938s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 1 -f /system/bin/aegis_fallback_ctl
+15.392567116s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+15.399923684s: Ham: Deleting aegis_sensor_rm
+15.450904982s: Ham: Attach Self Entity Request: aegis_sensor_rm
+15.451611736s: Ham: Attached Self Entity: aegis_sensor_rm
+15.453035580s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+15.453240228s: Ham: Condition Added: aegis_sensor_rm/on_death
+15.453456140s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+15.453618356s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+15.453983070s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_escalate
+15.454196903s: Ham: Action Added: aegis_sensor_rm/on_death/log_escalate
+15.454420370s: Ham: Action Add Request: aegis_sensor_rm/on_death/exec_fallback
+15.454671316s: Ham: Action Added: aegis_sensor_rm/on_death/exec_fallback
+15.454867474s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_fallback_dev
+15.454997622s: Ham: Action Added: aegis_sensor_rm/on_death/wait_fallback_dev
+15.455305412s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+15.455477835s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+15.455750965s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+15.455904045s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+15.456078244s: Ham: Entity State Change Request: aegis_sensor_rm
+15.456410000s: Ham: Entity State Changed: aegis_sensor_rm
+15.461961893s: Ham: Received heartbeat from Entity aegis_sensor_rm
+15.859150549s: Ham: Received process Death Pulse code 3
+15.859507447s: Ham: Process Pid 1806354 died
+15.859741549s: Ham: Entity "aegis_sensor_rm" with pid: 1806354 died
+15.860537265s: User: aegis_sensor_rm/on_death/log_escalate: Restart budget exhausted; escalating to safe fallback
+15.860716122s: Ham: Executing: /system/bin/aegis_fallback_ctl -p /dev/aegis/telemetry
+15.863827783s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+15.868966551s: Ham: Deleting aegis_sensor_rm
+16.208860778s: Ham: Received process Death Pulse code 3
+16.209149264s: Ham: Process Pid 1794071 died
+16.422674718s: Ham: Received process Death Pulse code 3
+16.422973836s: Ham: Process Pid 1814551 died
+
+=== scenarios_5_and_6_guardian_resurrection_and_hygiene ===
+3.085622318s: Ham: Entity State Changed: aegis_sensor_rm
+3.183798915s: Ham: Received heartbeat from Entity aegis_sensor_rm
+3.478874365s: Ham: Received process Death Pulse code 3
+3.479356517s: Ham: Process Pid 2048018 died
+3.479559954s: Ham: Entity "aegis_sensor_rm" with pid: 2048018 died
+3.480413403s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+3.483575575s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl
+3.483731162s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+3.492133177s: Ham: Deleting aegis_sensor_rm
+3.542888892s: Ham: Attach Self Entity Request: aegis_sensor_rm
+3.543859533s: Ham: Attached Self Entity: aegis_sensor_rm
+3.545010067s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+3.545222788s: Ham: Condition Added: aegis_sensor_rm/on_death
+3.545620655s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+3.545796474s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+3.546027536s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_restart
+3.546193087s: Ham: Action Added: aegis_sensor_rm/on_death/log_restart
+3.546445319s: Ham: Action Restart Add Request: aegis_sensor_rm/on_death/restart_primary
+3.546592800s: Ham: Action Restart Added: aegis_sensor_rm/on_death/restart_primary
+3.546910704s: Ham: Action Add Fail Request: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+3.547074245s: Ham: Action Fail Added: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+3.547306919s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_primary_dev
+3.547471489s: Ham: Action Added: aegis_sensor_rm/on_death/wait_primary_dev
+3.548039090s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+3.548227987s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+3.548444164s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+3.548620532s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+3.548951875s: Ham: Entity State Change Request: aegis_sensor_rm
+3.549434494s: Ham: Entity State Changed: aegis_sensor_rm
+3.583764869s: Ham: Received heartbeat from Entity aegis_sensor_rm
+3.938130475s: Ham: Received process Death Pulse code 3
+3.938375657s: Ham: Process Pid 2052114 died
+3.938514338s: Ham: Entity "aegis_sensor_rm" with pid: 2052114 died
+3.939249797s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+3.942359218s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl
+3.942550882s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+3.951116452s: Ham: Deleting aegis_sensor_rm
+4.002144373s: Ham: Attach Self Entity Request: aegis_sensor_rm
+4.002873727s: Ham: Attached Self Entity: aegis_sensor_rm
+4.003831723s: Ham: Condition Add Request: aegis_sensor_rm/on_death
+4.004014612s: Ham: Condition Added: aegis_sensor_rm/on_death
+4.004224366s: Ham: Condition Add Request: aegis_sensor_rm/on_hb_missed_high
+4.004365390s: Ham: Condition Added: aegis_sensor_rm/on_hb_missed_high
+4.004565245s: Ham: Action Add Request: aegis_sensor_rm/on_death/log_restart
+4.004822362s: Ham: Action Added: aegis_sensor_rm/on_death/log_restart
+4.005039672s: Ham: Action Restart Add Request: aegis_sensor_rm/on_death/restart_primary
+4.005185475s: Ham: Action Restart Added: aegis_sensor_rm/on_death/restart_primary
+4.005384432s: Ham: Action Add Fail Request: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+4.005528387s: Ham: Action Fail Added: aegis_sensor_rm/on_death/restart_primary/fail_exec_fallback
+4.005735977s: Ham: Action Add Request: aegis_sensor_rm/on_death/wait_primary_dev
+4.005882940s: Ham: Action Added: aegis_sensor_rm/on_death/wait_primary_dev
+4.006090839s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+4.006241334s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/log_hb_miss
+4.006447385s: Ham: Action Add Request: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+4.006586446s: Ham: Action Added: aegis_sensor_rm/on_hb_missed_high/kill_frozen_rm
+4.006777581s: Ham: Entity State Change Request: aegis_sensor_rm
+4.007153564s: Ham: Entity State Changed: aegis_sensor_rm
+4.104608097s: Ham: Received heartbeat from Entity aegis_sensor_rm
+4.460847709s: Ham: Received process Death Pulse code 3
+4.461107818s: Ham: Process Pid 2056215 died

@@ -1,0 +1,41 @@
+# Internal / Private / Credentials (NEVER publish)
+GEMINI.md
+HANDOFF.md
+.env
+.env.*
+*.key
+*.lic
+*license*.pdf
+*certificate*
+
+# Proprietary QNX SDK files & generated boot images (NEVER commit per QDL v7)
+*.img
+*.vmdk
+*.qcow2
+*.raw
+*.ifs
+ifs.bin
+qnx800/
+qnx-sdp/
+sdp800/
+qnx-targets/
+target/build/
+target/bin/
+*.o
+*.d
+*.so
+*.a
+
+# Python / Node / OS / Editor artifacts
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+*.log
+!evidence/**/*.log
+*.tmp

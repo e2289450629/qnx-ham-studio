@@ -1,0 +1,47 @@
+name: QNX-HAM Studio CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  host-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install qnx-ham-studio host package
+        run: pip install -e "./host[dev]"
+
+      - name: Run pytest suite
+        run: pytest host/tests -v
+
+      - name: Audit gold topologies (must pass with exit 0)
+        run: |
+          qnx-ham audit topologies/telemetry-ha.yaml --strict --junit telemetry-audit.xml
+          qnx-ham audit topologies/medical-infusion-ha.yaml --strict --junit medical-audit.xml
+
+      - name: Verify flawed topology fails CI gate and auto-repairs cleanly
+        run: |
+          set +e
+          qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/repaired.yaml
+          RC=$?
+          set -e
+          test "$RC" -eq 1
+          qnx-ham audit /tmp/repaired.yaml --strict
+
+      - name: Verify C11 scaffold generation
+        run: qnx-ham generate topologies/telemetry-ha.yaml --out /tmp/generated-qnx-c11
+
+      - name: Verify QNX 8.0 60-trial evidence bundle and SHA-256 manifest
+        run: |
+          qnx-ham check-evidence evidence/qnx800-x86_64-qemu --junit proof-ci.xml
+          (cd evidence/qnx800-x86_64-qemu && sha256sum -c SHA256SUMS.txt)

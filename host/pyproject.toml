@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qnx-ham-studio"
+version = "1.0.0"
+description = "Declarative High-Availability, Microkernel Self-Healing & Chaos Verification Workbench for QNX OS 8.0"
+readme = "../README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [{name = "Xuliu Tang"}]
+dependencies = [
+    "pyyaml>=6.0",
+    "pydantic>=2.0",
+    "fastapi>=0.110",
+    "uvicorn>=0.28",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+qnx-ham = "qnx_ham_studio.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["qnx_ham_studio*"]

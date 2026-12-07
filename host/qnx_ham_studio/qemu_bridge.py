@@ -1,0 +1,222 @@
+"""Live QEMU + QNX OS 8.0 TCP/Serial bridge for QNX-HAM Studio."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+def default_qemu_binary() -> str:
+    found = shutil.which("qemu-system-x86_64")
+    if found:
+        return found
+    win_default = Path(r"C:\Program Files\qemu\qemu-system-x86_64.exe")
+    if win_default.exists():
+        return str(win_default)
+    return "qemu-system-x86_64"
+
+
+def default_vm_dir() -> str:
+    return str(Path.home() / "qnx-vm" / "qnx800-ham-qemu")
+
+
+@dataclass
+class QemuConfig:
+    qemu_binary: str = field(default_factory=default_qemu_binary)
+    vm_dir: str = field(default_factory=default_vm_dir)
+    serial_port: int = 4444
+    agent_port: int = 5555
+    ssh_port: int = 2222
+    memory: str = "2G"
+    smp: int = 2
+    cpu: str = "max"
+
+
+class QnxQemuSession:
+    """Manages a live QNX OS 8.0 x86_64 guest inside QEMU and communicates via serial + TCP agent."""
+
+    def __init__(self, cfg: QemuConfig | None = None) -> None:
+        self.cfg = cfg or QemuConfig()
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.serial_sock: socket.socket | None = None
+        self.console_log: list[str] = []
+
+    def start(self, boot_timeout: float = 60.0) -> None:
+        vm = Path(self.cfg.vm_dir)
+        ifs = vm / "output" / "ifs.bin"
+        disk = vm / "output" / "disk-qemu"
+        if not ifs.exists() or not disk.exists():
+            raise FileNotFoundError(
+                f"QNX QEMU image artifacts missing in {vm / 'output'}. Run mkqnximage first."
+            )
+
+        cmd = [
+            self.cfg.qemu_binary,
+            "-m", self.cfg.memory,
+            "-smp", str(self.cfg.smp),
+            "-cpu", self.cfg.cpu,
+            "-kernel", str(ifs),
+            "-drive", f"file={disk},format=raw,if=ide",
+            "-netdev",
+            f"user,id=net0,hostfwd=tcp:127.0.0.1:{self.cfg.agent_port}-:5555,"
+            f"hostfwd=tcp:127.0.0.1:{self.cfg.ssh_port}-:22",
+            "-device", "virtio-net-pci,netdev=net0",
+            "-nographic",
+            "-serial", f"tcp:127.0.0.1:{self.cfg.serial_port},server,nowait",
+            "-monitor", "none",
+        ]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        sock: socket.socket | None = None
+        for _ in range(60):
+            try:
+                sock = socket.create_connection(("127.0.0.1", self.cfg.serial_port), timeout=2.0)
+                break
+            except OSError:
+                time.sleep(0.2)
+        if sock is None:
+            self.stop()
+            raise RuntimeError(f"Failed to connect to QEMU serial TCP :{self.cfg.serial_port}")
+        sock.settimeout(0.3)
+        self.serial_sock = sock
+
+        deadline = time.time() + boot_timeout
+        buf = ""
+        while time.time() < deadline:
+            buf += self._drain(0.3)
+            if "Startup complete" in buf:
+                self._drain(1.2)
+                return
+        self.stop()
+        raise TimeoutError("Timed out waiting for QNX OS 8.0 'Startup complete' on serial console.")
+
+    def _drain(self, sec: float = 0.4) -> str:
+        if self.serial_sock is None:
+            return ""
+        end = time.time() + sec
+        out = ""
+        while time.time() < end:
+            try:
+                chunk = self.serial_sock.recv(4096)
+                if chunk:
+                    text = chunk.decode("utf-8", errors="replace")
+                    out += text
+                    self.console_log.append(text)
+            except socket.timeout:
+                pass
+        return out
+
+    def sh(self, command: str, timeout: float = 12.0) -> str:
+        if self.serial_sock is None:
+            raise RuntimeError("QEMU serial socket is not connected.")
+        marker = f"__QNX_DONE_{int(time.time() * 100000)}__"
+        self.serial_sock.sendall((f"{command}; echo {marker}\n").encode("utf-8"))
+        out = ""
+        end = time.time() + timeout
+        while time.time() < end:
+            out += self._drain(0.15)
+            if marker in out:
+                break
+        return out
+
+    def agent_cmd(self, command: str, retries: int = 6) -> dict[str, Any]:
+        last_err: Exception | None = None
+        for _ in range(retries):
+            try:
+                with socket.create_connection(("127.0.0.1", self.cfg.agent_port), timeout=5.0) as s:
+                    s.sendall((command.strip() + "\n").encode("utf-8"))
+                    chunks: list[bytes] = []
+                    while True:
+                        part = s.recv(4096)
+                        if not part:
+                            break
+                        chunks.append(part)
+                    raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
+                    if raw:
+                        return json.loads(raw)
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.25)
+        raise RuntimeError(f"QNX target agent command '{command}' failed: {last_err}")
+
+    def sh_clean(self, command: str, timeout: float = 12.0) -> str:
+        """Run a command over serial and strip prompt/echo/done markers."""
+        raw = self.sh(command, timeout=timeout)
+        lines: list[str] = []
+        for line in raw.replace("\r", "").splitlines():
+            s = line.strip()
+            if not s or "__QNX_DONE_" in s:
+                continue
+            if s.startswith("# ") and command[:20] in s:
+                continue
+            if s == "#":
+                continue
+            lines.append(line)
+        return "\n".join(lines).strip()
+
+    def bootstrap_stack(self, managed: bool = True, max_restarts: int = 2) -> dict[str, Any]:
+        """Reset all demo processes cleanly (using hamctrl -stop first) and boot managed or unguarded stack."""
+        self.sh(
+            "/system/bin/hamctrl -stop 2>/dev/null; sleep 0.4; "
+            "slay -f aegis_ctrl_client aegis_sensor_rm aegis_fallback_ctl ham_studio_agent ham 2>/dev/null; "
+            "rm -f /tmp/aegis_restart_state.txt /tmp/aegis_events.jsonl /tmp/aegis_client_status.json /tmp/ham.log"
+        )
+        time.sleep(0.6)
+        if managed:
+            self.sh("/system/bin/ham -vv -f /tmp/ham.log >/dev/null 2>&1 & sleep 1")
+            self.sh(
+                f"/system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
+                f"-m {max_restarts} -f /system/bin/aegis_fallback_ctl >/tmp/rm.log 2>&1 & sleep 1"
+            )
+            self.sh(
+                "/system/bin/aegis_ctrl_client -p /dev/aegis/telemetry -r 25 -b 250 -t 200 >/tmp/client.log 2>&1 & sleep 0.8"
+            )
+        else:
+            self.sh(
+                "/system/bin/aegis_sensor_rm -U -p /dev/aegis/telemetry -i 1000 >/tmp/rm.log 2>&1 & sleep 1"
+            )
+            self.sh(
+                "/system/bin/aegis_ctrl_client -U -p /dev/aegis/telemetry -r 1 -b 100 -t 200 >/tmp/client.log 2>&1 & sleep 0.8"
+            )
+        self.sh("/system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 & sleep 0.8")
+        return self.agent_cmd("STATUS")
+
+    def read_events(self) -> list[dict[str, Any]]:
+        raw = self.sh("cat /tmp/aegis_events.jsonl 2>/dev/null")
+        events: list[dict[str, Any]] = []
+        for line in raw.splitlines():
+            s = line.strip()
+            if s.startswith("{") and s.endswith("}"):
+                try:
+                    events.append(json.loads(s))
+                except json.JSONDecodeError:
+                    pass
+        return events
+
+    def stop(self) -> None:
+        if self.serial_sock is not None:
+            try:
+                self.serial_sock.close()
+            except OSError:
+                pass
+            self.serial_sock = None
+        if self.proc is not None:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=5)
+            except Exception:
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+            self.proc = None
+
+    def full_console_text(self) -> str:
+        return "".join(self.console_log)
