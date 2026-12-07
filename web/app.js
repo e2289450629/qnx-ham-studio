@@ -13,6 +13,11 @@
     lastRepairedYaml: "",
     generatedFiles: {},
     showingHamLog: false,
+    liveLastHamPid: 0,
+    liveLastGuardPid: 0,
+    liveLastRmPid: 0,
+    livePhase: "healthy",
+    livePhaseUntil: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -208,6 +213,23 @@
       const st = await res.json();
       const cli = st.client_status || {};
       const frame = st.frame || {};
+      const now = Date.now();
+      if (state.liveLastGuardPid && st.ham.pid === state.liveLastGuardPid && st.ham.pid !== state.liveLastHamPid) {
+        state.livePhase = "guardian_promoted";
+        state.livePhaseUntil = now + 9500;
+      } else if (state.liveLastRmPid && st.sensor_rm.pid > 0 && st.sensor_rm.pid !== state.liveLastRmPid) {
+        if (state.livePhase !== "guardian_promoted" || now > state.livePhaseUntil) {
+          state.livePhase = "recovered";
+          state.livePhaseUntil = now + 4000;
+        }
+      } else if (now > state.livePhaseUntil) {
+        state.livePhase = "healthy";
+      }
+      if (st.ham.pid > 0) state.liveLastHamPid = st.ham.pid;
+      if (st.ham_guardian.pid > 0) state.liveLastGuardPid = st.ham_guardian.pid;
+      if (st.sensor_rm.pid > 0) state.liveLastRmPid = st.sensor_rm.pid;
+
+      const phase = st.fallback_ctl.pid > 0 ? "escalated" : state.livePhase;
       applySnapshot({
         ham_pid: st.ham.pid,
         guardian_pid: st.ham_guardian.pid,
@@ -218,7 +240,7 @@
         client_reopens: cli.reopen_count || 0,
         client_fd_preserved: cli.fd_preserved !== false,
         mode: frame.mode || (st.fallback_ctl.pid > 0 ? "SAFE_FALLBACK" : "PRIMARY"),
-        phase: st.fallback_ctl.pid > 0 ? "escalated" : "healthy",
+        phase,
         detail: `Live QNX 8.0 TCP :5555 | seq=${frame.seq || 0} hb=${frame.hb || 0}`,
       });
       $("proc-ham-badge").textContent = st.proc_ham ? "/proc/ham OK" : "/proc/ham OFF";
