@@ -181,11 +181,11 @@ sleep 1
 /system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 2 -f /system/bin/aegis_fallback_ctl >/tmp/rm.log 2>&1 &
 sleep 1
 /system/bin/aegis_ctrl_client -p /dev/aegis/telemetry -r 25 -b 250 -t 200 >/tmp/client.log 2>&1 &
-/system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 &
+QNX_HAM_AGENT_TOKEN=qnx-demo-token /system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 &
 ```
 
 > aside positive
-> **Tip:** Pass `-F` to `aegis_sensor_rm` to explicitly opt in to chaos fault-injection `devctl()` commands (disabled by default for security; verified via `ConnectClientInfoExt()`), and always pass `-f /tmp/ham.log` to `/system/bin/ham`. When connecting remotely over TCP for chaos injection, pass `-k <token>` (or `QNX_HAM_AGENT_TOKEN`) to `ham_studio_agent`. To shut HAM and its Guardian down cleanly later, run `/system/bin/hamctrl -stop`.
+> **Tip:** Pass `-F` to `aegis_sensor_rm` to explicitly opt in to chaos fault-injection `devctl()` commands (disabled by default for security; verified via `ConnectClientInfoExt()`), set `QNX_HAM_AGENT_TOKEN` (or `-k <token>`) on `ham_studio_agent` to authenticate TCP chaos commands, and always pass `-f /tmp/ham.log` to `/system/bin/ham`. To shut HAM and its Guardian down cleanly later, run `/system/bin/hamctrl -stop`.
 
 Inspect live microkernel state via `DCMD_PROC_INFO` and `ConnectServerInfo()`:
 
@@ -265,9 +265,9 @@ qnx-ham generate topologies/medical-infusion-ha.yaml --out /tmp/medical-scaffold
 
 ### 3. Inspect the 60-Trial QNX 8.0 Proof Workbench
 ```bash
-qnx-ham serve --mode replay --port 8080
+qnx-ham serve --mode replay --port 8080 --agent-token qnx-demo-token
 ```
-Open `http://127.0.0.1:8080` to step through the recorded 60-trial QNX OS 8.0 QEMU verification evidence, inspect `/tmp/ham.log`, test the YAML SPOF auditor, or switch to **Live QEMU Target** mode when your QEMU VM is running.
+Open `http://127.0.0.1:8080` to step through the recorded 60-trial QNX OS 8.0 QEMU verification evidence, inspect `/tmp/ham.log`, test the YAML SPOF auditor, or switch to **Live QEMU Target** mode when your QEMU VM is running (authenticated with `--agent-token qnx-demo-token`).
 
 ![QNX-HAM Studio Avionics Telemetry Console showing HAM Guardian promotion and 60/60 functional proof](workbench-guardian-promotion.png)
 

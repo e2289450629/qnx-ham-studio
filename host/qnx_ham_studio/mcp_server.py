@@ -205,7 +205,7 @@ def _call_tool(repo_root: Path, name: str, arguments: dict[str, Any]) -> dict[st
             }
             return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
 
-        raise KeyError(f"Unknown MCP tool: {name}")
+        raise ValueError(f"Unknown MCP tool: {name}")
     except Exception as exc:
         return {"content": [{"type": "text", "text": json.dumps({"error": str(exc)})}], "isError": True}
 
@@ -215,16 +215,19 @@ def handle_mcp_request(repo_root: Path, message: dict[str, Any]) -> dict[str, An
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         return _jsonrpc_error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid JSON-RPC 2.0 request")
 
+    is_notification = "id" not in message
     req_id = message.get("id")
     method = message.get("method")
-    params = message.get("params") or {}
-    if not isinstance(params, dict):
-        return _jsonrpc_error(req_id, -32602, "params must be a JSON object")
-
-    if method == "notifications/initialized":
+    if isinstance(method, str) and method.startswith("notifications/"):
         return None
+    params = message.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return None if is_notification else _jsonrpc_error(req_id, -32602, "params must be a JSON object")
+
     if method == "ping":
-        return _jsonrpc_result(req_id, {})
+        return None if is_notification else _jsonrpc_result(req_id, {})
     if method == "initialize":
         return _jsonrpc_result(
             req_id,
@@ -246,7 +249,7 @@ def handle_mcp_request(repo_root: Path, message: dict[str, Any]) -> dict[str, An
         return _jsonrpc_result(req_id, {"tools": MCP_TOOLS})
     if method == "tools/call":
         tool_name = params.get("name")
-        arguments = params.get("arguments") or {}
+        arguments = params["arguments"] if "arguments" in params and params["arguments"] is not None else {}
         if not isinstance(tool_name, str) or not isinstance(arguments, dict):
             return _jsonrpc_error(req_id, -32602, "tools/call requires string 'name' and object 'arguments'")
         return _jsonrpc_result(req_id, _call_tool(repo_root, tool_name, arguments))
@@ -261,6 +264,8 @@ def handle_mcp_request(repo_root: Path, message: dict[str, Any]) -> dict[str, An
         except Exception as exc:
             return _jsonrpc_error(req_id, -32002, str(exc))
 
+    if is_notification:
+        return None
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
 

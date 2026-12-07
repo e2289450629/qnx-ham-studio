@@ -61,15 +61,6 @@
 36.772728635s: Ham: Process Pid 3874839 died
 
 === scenario_4_crash_loop_escalation ===
-client","pid":3969045,"gen":999,"event":"client_reconnected","detail":"old_srv=4329490 new_srv=4333586 fd=3 mode=SAFE_FALLBACK attempts=1"}
-{"ts_s":150,"component":"aegis_sensor_rm","pid":4358162,"gen":1,"event":"rm_started","detail":"managed_by_ham"}
-{"ts_s":150,"component":"aegis_sensor_rm","pid":4358162,"gen":1,"event":"ham_attached","detail":"armed_for_restart"}
-{"ts_s":150,"component":"aegis_ctrl_client","pid":3969045,"gen":1,"event":"client_reconnected","detail":"old_srv=4333586 new_srv=4358162 fd=3 mode=PRIMARY attempts=1"}
-{"ts_s":151,"component":"aegis_sensor_rm","pid":4370450,"gen":2,"event":"rm_started","detail":"managed_by_ham"}
-{"ts_s":151,"component":"aegis_sensor_rm","pid":4370450,"gen":2,"event":"ham_attached","detail":"armed_for_escalation"}
-{"ts_s":151,"component":"aegis_ctrl_client","pid":3969045,"gen":2,"event":"client_reconnected","detail":"old_srv=4358162 new_srv=4370450 fd=3 mode=PRIMARY attempts=1"}
-{"ts_s":151,"component":"aegis_fallback_ctl","pid":4374546,"gen":0,"event":"fallback_active","detail":"HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s":151,"component":"aegis_ctrl_client","pid":3969045,"gen":999,"event":"client_reconnected","detail":"old_srv=4370450 new_srv=4374546 fd=3 mode=SAFE_FALLBACK attempts=1"}
 15.276890269s: Ham: Process Pid 4349970 died
 15.339468375s: Ham: Attach Self Entity Request: aegis_sensor_rm
 15.340187930s: Ham: Attached Self Entity: aegis_sensor_rm

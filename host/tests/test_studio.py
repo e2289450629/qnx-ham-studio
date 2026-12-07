@@ -131,8 +131,49 @@ entities:
     repaired_rep = audit_topology(repaired_spec, rep.repaired_yaml)
     assert repaired_rep.passed is True
 
+    # Regression: 64-char duplicate entity.id must truncate cleanly to stay <= 64 chars
+    long_id = "a" * 64
+    long_dup = f"""
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: long-dup
+ham:
+  binary: /system/bin/ham
+  guardian: true
+entities:
+  - id: {long_id}
+    name: {long_id}
+    kind: resource_manager
+    mount_path: /dev/aegis/t1
+    binary: /system/bin/aegis_sensor_rm
+  - id: {long_id}
+    name: {long_id}
+    kind: resource_manager
+    mount_path: /dev/aegis/t2
+    binary: /system/bin/aegis_sensor_rm
+"""
+    long_rep = audit_topology(load_topology_text(long_dup), long_dup)
+    repaired_long_spec = load_topology_text(long_rep.repaired_yaml)
+    assert all(len(e.id) <= 64 for e in repaired_long_spec.entities)
+    assert len({e.id for e in repaired_long_spec.entities}) == 2
+
 
 def test_schema_blocks_path_traversal_injection_and_yaml_bombs() -> None:
+    # Regression: normal comments/strings containing & and * must NOT false-positive as YAML anchors
+    comment_yaml = """
+# Protect &monitor *all /dev/* services
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: comment-ok
+  description: "Checks &monitors *all resource managers"
+entities:
+  - id: sensor_rm
+    name: sensor_rm
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry
+    binary: /system/bin/aegis_sensor_rm
+"""
+    assert load_topology_text(comment_yaml).metadata.name == "comment-ok"
     traversal_yaml = """
 apiVersion: qnx-ham-studio/v1
 metadata:
@@ -327,6 +368,8 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     assert "\u2014" not in r_root.text and "\u2013" not in r_root.text
     assert 'name="description"' in r_root.text
     assert 'property="og:title"' in r_root.text
+    assert 'property="og:image"' in r_root.text
+    assert 'name="twitter:image"' in r_root.text
     assert 'application/ld+json' in r_root.text
     assert '"SoftwareApplication"' in r_root.text
     assert '"FAQPage"' in r_root.text
@@ -338,9 +381,12 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     app_js = (REPO_ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert "&quot;" in app_js and "&#39;" in app_js
 
-    # 2. Favicon, robots.txt, llms.txt, A2A Agent Card
+    # 2. Favicon, og-preview, robots.txt, llms.txt, A2A Agent Card
     r_fav = client.get("/favicon.ico")
     assert r_fav.status_code == 200 and "image/svg+xml" in r_fav.headers["content-type"]
+
+    r_og = client.get("/og-preview.png")
+    assert r_og.status_code == 200 and "image/png" in r_og.headers["content-type"]
 
     r_rob = client.get("/robots.txt")
     assert r_rob.status_code == 200 and "Allow: /" in r_rob.text
@@ -385,28 +431,36 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     r_big = client.post("/api/audit", content=b"{" + b" " * 270_000 + b"}", headers={"Content-Type": "application/json"})
     assert r_big.status_code == 413
 
-    # /api/live/inject requires X-API-Key / Bearer token when api_token is set
+    # /api/live/inject, /api/synthesize, and /mcp require X-API-Key / Bearer token when api_token is set
+    auth_headers = {"Authorization": "Bearer test-secret-token"}
     r_unauth = client.post("/api/live/inject", json={"action": "sigkill"})
     assert r_unauth.status_code == 401
     r_wrong = client.post("/api/live/inject", json={"action": "sigkill"}, headers={"X-API-Key": "wrong"})
     assert r_wrong.status_code == 401
-    r_bad_act = client.post(
-        "/api/live/inject",
-        json={"action": "unknown"},
-        headers={"Authorization": "Bearer test-secret-token"},
-    )
+    r_bad_act = client.post("/api/live/inject", json={"action": "unknown"}, headers=auth_headers)
     assert r_bad_act.status_code == 400
 
-    r_syn = client.post("/api/synthesize", json={"prompt": "Automotive ADAS radar brake monitor"})
+    assert client.post("/api/synthesize", json={"prompt": "ADAS"}).status_code == 401
+    r_syn = client.post("/api/synthesize", json={"prompt": "Automotive ADAS radar brake monitor"}, headers=auth_headers)
     assert r_syn.status_code == 200
     assert r_syn.json()["audit"]["passed"] is True
 
     # 4. MCP Streamable HTTP JSON-RPC 2.0 endpoint (/mcp)
-    r_init = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).status_code == 401
+
+    r_init = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, headers=auth_headers)
     assert r_init.status_code == 200
     assert r_init.json()["result"]["serverInfo"]["name"] == "qnx-ham-studio"
 
-    r_tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    # Regression: all JSON-RPC notifications (including notifications/cancelled) return 202 with no body
+    r_notif = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}},
+        headers=auth_headers,
+    )
+    assert r_notif.status_code == 202
+
+    r_tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=auth_headers)
     tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
     assert {"audit_topology", "generate_scaffold", "synthesize_topology", "get_proof_evidence"} <= tool_names
 
@@ -418,6 +472,7 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
             "method": "tools/call",
             "params": {"name": "audit_topology", "arguments": {"yaml_text": bad_yaml}},
         },
+        headers=auth_headers,
     )
     assert r_call.status_code == 200
     call_res = r_call.json()["result"]
@@ -425,7 +480,15 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     parsed_audit = json.loads(call_res["content"][0]["text"])
     assert parsed_audit["report"]["passed"] is False
 
-    r_res_list = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})
+    # Regression: non-dict arguments ([]) returns JSON-RPC -32602
+    r_bad_args = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 31, "method": "tools/call", "params": {"name": "audit_topology", "arguments": []}},
+        headers=auth_headers,
+    )
+    assert r_bad_args.json()["error"]["code"] == -32602
+
+    r_res_list = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}}, headers=auth_headers)
     uris = {r["uri"] for r in r_res_list.json()["result"]["resources"]}
     assert "qnx-ham://llms.txt" in uris
     assert "qnx-ham://topologies/telemetry-ha.yaml" in uris
@@ -433,8 +496,41 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     r_res_trav = client.post(
         "/mcp",
         json={"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": "qnx-ham://topologies/../../GEMINI.md"}},
+        headers=auth_headers,
     )
     assert "error" in r_res_trav.json()
+
+
+def test_live_status_propagates_agent_unauthorized_as_http_401() -> None:
+    import socket
+    import threading
+    from fastapi.testclient import TestClient
+
+    from qnx_ham_studio.server import create_app
+
+    srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv_sock.bind(("127.0.0.1", 0))
+    port = srv_sock.getsockname()[1]
+    srv_sock.listen(2)
+
+    def _serve_once() -> None:
+        try:
+            conn, _ = srv_sock.accept()
+            with conn:
+                conn.recv(256)
+                conn.sendall(b'{"ok":false,"error":"unauthorized"}\n')
+        finally:
+            srv_sock.close()
+
+    t = threading.Thread(target=_serve_once, daemon=True)
+    t.start()
+
+    app = create_app(repo_root=REPO_ROOT, mode="live", qemu_host="127.0.0.1", qemu_port=port)
+    client = TestClient(app)
+    r = client.get("/api/live/status")
+    t.join(timeout=2)
+    assert r.status_code == 401
+    assert "unauthorized" in r.json()["detail"]
 
 
 def test_mcp_stdio_server_roundtrip() -> None:

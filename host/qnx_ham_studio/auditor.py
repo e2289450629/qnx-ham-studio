@@ -104,17 +104,36 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         )
 
     fallback_candidates = [e.id for e in spec.entities if e.kind == "fallback"]
+    claimed_fallbacks: set[str] = set()
     seen_ids: set[str] = set()
     used_repaired_ids: set[str] = set()
+
+    def _pick_fallback(desired_mount: str | None) -> str | None:
+        if not fallback_candidates:
+            return None
+        if desired_mount:
+            for fb_id in fallback_candidates:
+                if rep_entities_by_id[fb_id].get("mount_path") == desired_mount:
+                    return fb_id
+        for fb_id in fallback_candidates:
+            if fb_id not in claimed_fallbacks:
+                return fb_id
+        return fallback_candidates[0]
 
     for idx, ent in enumerate(spec.entities):
         epath = f"entities[{idx}] ({ent.id})"
         rep_ent = rep_entity_list[idx]
 
         if ent.id in seen_ids:
-            new_id = f"{ent.id}_{idx}"
+            suffix = f"_{idx}"
+            base = ent.id[: max(1, 64 - len(suffix))]
+            new_id = f"{base}{suffix}"
+            counter = 1
             while new_id in used_repaired_ids or new_id in entities:
-                new_id = f"{new_id}_u"
+                counter += 1
+                suffix = f"_{idx}_{counter}"
+                base = ent.id[: max(1, 64 - len(suffix))]
+                new_id = f"{base}{suffix}"
             findings.append(
                 AuditFinding(
                     rule_id="HAM005",
@@ -235,7 +254,7 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
 
         # HAM007: Resource Manager must define on_abnormal_death recovery
         if ent.kind == "resource_manager" and ent.recovery.on_abnormal_death is None:
-            fixed_fb = fallback_candidates[0] if fallback_candidates else None
+            fixed_fb = _pick_fallback(rep_ent.get("mount_path"))
             findings.append(
                 AuditFinding(
                     rule_id="HAM007",
@@ -257,8 +276,9 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 "notify_pulse": True,
                 "escalate_to": fixed_fb,
             }
-            if fixed_fb and rep_ent.get("mount_path"):
+            if fixed_fb and rep_ent.get("mount_path") and fixed_fb not in claimed_fallbacks:
                 rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+                claimed_fallbacks.add(fixed_fb)
 
         # HAM007 / HAM008 / HAM009: Bounded recovery and escalation validation
         for cond_key in ("on_abnormal_death", "on_heartbeat_missed"):
@@ -286,7 +306,7 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 rep_rec["max_restarts"] = 2
 
             if rec.action == "restart" and not rec.escalate_to and fallback_candidates:
-                fixed_fb = fallback_candidates[0]
+                fixed_fb = _pick_fallback(rep_ent.get("mount_path"))
                 findings.append(
                     AuditFinding(
                         rule_id="HAM008",
@@ -302,12 +322,13 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                     )
                 )
                 rep_rec["escalate_to"] = fixed_fb
-                if rep_ent.get("mount_path"):
+                if fixed_fb and rep_ent.get("mount_path") and fixed_fb not in claimed_fallbacks:
                     rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+                    claimed_fallbacks.add(fixed_fb)
             elif rec.escalate_to:
                 target_fb = entities.get(rec.escalate_to)
                 if target_fb is None or target_fb.kind != "fallback":
-                    fixed_fb = fallback_candidates[0] if fallback_candidates else None
+                    fixed_fb = _pick_fallback(rep_ent.get("mount_path"))
                     findings.append(
                         AuditFinding(
                             rule_id="HAM008",
@@ -327,8 +348,9 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                         )
                     )
                     rep_rec["escalate_to"] = fixed_fb
-                    if fixed_fb and rep_ent.get("mount_path"):
+                    if fixed_fb and rep_ent.get("mount_path") and fixed_fb not in claimed_fallbacks:
                         rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+                        claimed_fallbacks.add(fixed_fb)
                 else:
                     desired_mount = rep_ent.get("mount_path")
                     fb_rep = rep_entities_by_id[target_fb.id]
@@ -348,7 +370,11 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                                 suggested_fix=f"Align {target_fb.id}.mount_path to {desired_mount}",
                             )
                         )
-                        fb_rep["mount_path"] = desired_mount
+                        if target_fb.id not in claimed_fallbacks:
+                            fb_rep["mount_path"] = desired_mount
+                            claimed_fallbacks.add(target_fb.id)
+                    elif desired_mount:
+                        claimed_fallbacks.add(target_fb.id)
 
     # Client rules: HAM006 / HAM011 / HAM012
     for idx, client in enumerate(spec.clients):

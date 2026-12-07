@@ -237,6 +237,13 @@ def explain_audit_report(report: AuditReport) -> dict[str, Any]:
     }
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Block HTTP 3xx redirects on outbound LLM requests to prevent SSRF redirect bypasses."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        raise ValueError(f"HTTP redirects are disallowed for LLM requests (status {code}).")
+
+
 def _call_llm_for_yaml(prompt: str, api_url: str, api_key: str, model: str) -> str:
     payload = {
         "model": model,
@@ -265,7 +272,8 @@ def _call_llm_for_yaml(prompt: str, api_url: str, api_key: str, model: str) -> s
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=25) as resp:
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    with opener.open(req, timeout=25) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     content = data["choices"][0]["message"]["content"].strip()
     if content.startswith("```"):

@@ -194,8 +194,10 @@ def load_topology_text(raw_text: str) -> TopologySpec:
     """Parse and validate a YAML topology string safely (bounded size, no YAML alias bombs)."""
     if len(raw_text.encode("utf-8")) > MAX_TOPOLOGY_BYTES:
         raise ValueError(f"Topology YAML exceeds maximum size ({MAX_TOPOLOGY_BYTES} bytes).")
-    if re.search(r"(^|[\s\[{,:])&\S+", raw_text) and re.search(r"(^|[\s\[{,:])\*\S+", raw_text):
-        raise ValueError("YAML anchors/aliases are disallowed in declarative HA topologies.")
+    # Use PyYAML's lexer without expanding aliases: zero false positives on comments/strings
+    for token in yaml.scan(raw_text):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken)):
+            raise ValueError("YAML anchors/aliases are disallowed in declarative HA topologies.")
     data = yaml.safe_load(raw_text)
     if not isinstance(data, dict):
         raise ValueError("Topology YAML must deserialize to a mapping object.")

@@ -31,6 +31,33 @@
     showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
   }
 
+  function apiHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    const tok = sessionStorage.getItem("qnx_ham_api_token") || "";
+    if (tok) headers["X-API-Key"] = tok;
+    return headers;
+  }
+
+  async function postJsonWithAuth(url, bodyObj) {
+    let res = await fetch(url, {
+      method: "POST",
+      headers: apiHeaders(),
+      body: JSON.stringify(bodyObj),
+    });
+    if (res.status === 401) {
+      const entered = window.prompt("This server requires an API token (--api-token / X-API-Key):");
+      if (entered && entered.trim()) {
+        sessionStorage.setItem("qnx_ham_api_token", entered.trim());
+        res = await fetch(url, {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify(bodyObj),
+        });
+      }
+    }
+    return res;
+  }
+
   function escapeHtml(text) {
     return String(text)
       .replace(/&/g, "&amp;")
@@ -220,8 +247,22 @@
     state.livePollInFlight = true;
     try {
       const res = await fetch("/api/live/status");
-      if (!res.ok) throw new Error("Target unreachable");
+      if (!res.ok) {
+        let errDetail = "Live QEMU target (:5555) offline - switch to Replay or start QEMU";
+        try {
+          const errJson = await res.json();
+          if (res.status === 401) {
+            errDetail = `Live target auth error (401): ${errJson.detail || "check --agent-token"}`;
+          } else if (errJson.detail) {
+            errDetail = errJson.detail;
+          }
+        } catch (_) {}
+        throw new Error(errDetail);
+      }
       const st = await res.json();
+      if (!st || !st.ham || !st.ham_guardian || !st.sensor_rm || !st.fallback_ctl || !st.ctrl_client) {
+        throw new Error(`Unexpected live status response: ${(st && st.error) || "malformed payload"}`);
+      }
       const cli = st.client_status || {};
       const frame = st.frame || {};
       const now = Date.now();
@@ -261,7 +302,7 @@
       });
       $("proc-ham-badge").textContent = st.proc_ham ? "/proc/ham OK" : "/proc/ham OFF";
     } catch (err) {
-      $("stage-banner").textContent = "Live QEMU target (:5555) offline - switch to Replay or start QEMU";
+      $("stage-banner").textContent = (err && err.message) || "Live QEMU target (:5555) offline - switch to Replay or start QEMU";
       $("stage-banner").style.color = "#E5484D";
     } finally {
       state.livePollInFlight = false;
@@ -310,11 +351,7 @@
         return;
       }
       try {
-        const res = await fetch("/api/live/inject", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-        });
+        const res = await postJsonWithAuth("/api/live/inject", { action });
         const payload = await res.json();
         showToast(payload.ok ? `Injected ${action} on live QNX 8.0` : `Live target error: ${payload.detail || payload.error}`);
         setTimeout(pollLiveTarget, 1600);
@@ -387,7 +424,7 @@
             (f) => `
           <div class="finding-item">
             <div class="finding-title">
-              <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${f.rule_id}</span>
+              <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${escapeHtml(f.rule_id)}</span>
               ${escapeHtml(f.title)}
             </div>
             <div class="finding-meta mono">${escapeHtml(f.path)} | ${escapeHtml(f.qnx_api_ref)}</div>
@@ -516,11 +553,7 @@
       btn.disabled = true;
       btn.textContent = "Working...";
       try {
-        const res = await fetch("/api/synthesize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt }),
-        });
+        const res = await postJsonWithAuth("/api/synthesize", { prompt });
         const data = await res.json();
         if (!res.ok) {
           showToast(`Synthesize error: ${data.detail || "Request failed"}`);

@@ -518,6 +518,25 @@ static int serve_tcp(const char *bind_ip, int port) {
     return EXIT_SUCCESS;
 }
 
+static int set_auth_token(const char *tok) {
+    if (tok == NULL || tok[0] == '\0') {
+        return 0;
+    }
+    size_t len = strlen(tok);
+    if (len >= sizeof(g_auth_token)) {
+        fprintf(stderr, "ham_studio_agent: auth token exceeds maximum length (%zu bytes)\n", sizeof(g_auth_token) - 1);
+        return -1;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        if (isspace((unsigned char)tok[i]) || (unsigned char)tok[i] < 0x21U || (unsigned char)tok[i] > 0x7EU) {
+            fprintf(stderr, "ham_studio_agent: auth token must be printable ASCII without whitespace\n");
+            return -1;
+        }
+    }
+    memcpy(g_auth_token, tok, len + 1);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     int port = 5555;
     const char *bind_ip = "0.0.0.0";
@@ -525,7 +544,9 @@ int main(int argc, char **argv) {
 
     const char *env_tok = getenv("QNX_HAM_AGENT_TOKEN");
     if (env_tok != NULL && env_tok[0] != '\0') {
-        snprintf(g_auth_token, sizeof(g_auth_token), "%s", env_tok);
+        if (set_auth_token(env_tok) != 0) {
+            return EXIT_FAILURE;
+        }
     }
 
     int opt;
@@ -535,11 +556,16 @@ int main(int argc, char **argv) {
             long v = strtol(optarg, &end, 10);
             if (end != optarg && *end == '\0' && v >= 1 && v <= 65535) {
                 port = (int)v;
+            } else {
+                fprintf(stderr, "ham_studio_agent: invalid port '%s'\n", optarg);
+                return EXIT_FAILURE;
             }
         } else if (opt == 'b') {
             bind_ip = optarg;
         } else if (opt == 'k') {
-            snprintf(g_auth_token, sizeof(g_auth_token), "%s", optarg);
+            if (set_auth_token(optarg) != 0) {
+                return EXIT_FAILURE;
+            }
         } else if (opt == 'c') {
             oneshot = optarg;
         }

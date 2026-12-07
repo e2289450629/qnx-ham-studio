@@ -487,14 +487,18 @@ int main(int argc, char **argv) {
     while ((opt = getopt(argc, argv, "p:e:i:l:h:m:f:N:C:UF")) != -1) {
         switch (opt) {
             case 'p':
-                if (is_safe_arg_token(optarg, 1)) {
-                    snprintf(g_mount_path, sizeof(g_mount_path), "%s", optarg);
+                if (!is_safe_arg_token(optarg, 1)) {
+                    fprintf(stderr, "aegis_sensor_rm: invalid mount path '%s'\n", optarg);
+                    return EXIT_FAILURE;
                 }
+                snprintf(g_mount_path, sizeof(g_mount_path), "%s", optarg);
                 break;
             case 'e':
-                if (is_safe_arg_token(optarg, 0)) {
-                    snprintf(g_entity_name, sizeof(g_entity_name), "%s", optarg);
+                if (!is_safe_arg_token(optarg, 0)) {
+                    fprintf(stderr, "aegis_sensor_rm: invalid entity name '%s'\n", optarg);
+                    return EXIT_FAILURE;
                 }
+                snprintf(g_entity_name, sizeof(g_entity_name), "%s", optarg);
                 break;
             case 'i':
                 g_hb_interval_ms = parse_int_range(optarg, 1000, 60000, 1000);
@@ -509,9 +513,11 @@ int main(int argc, char **argv) {
                 g_max_restarts = parse_int_range(optarg, 0, 100, 2);
                 break;
             case 'f':
-                if (is_safe_arg_token(optarg, 1)) {
-                    snprintf(g_fallback_binary, sizeof(g_fallback_binary), "%s", optarg);
+                if (!is_safe_arg_token(optarg, 1)) {
+                    fprintf(stderr, "aegis_sensor_rm: invalid fallback binary path '%s'\n", optarg);
+                    return EXIT_FAILURE;
                 }
+                snprintf(g_fallback_binary, sizeof(g_fallback_binary), "%s", optarg);
                 break;
             case 'N':
                 g_notify_pid = (pid_t)parse_int_range(optarg, 1, INT_MAX, 0);

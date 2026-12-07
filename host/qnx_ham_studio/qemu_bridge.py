@@ -127,8 +127,10 @@ class QnxQemuSession:
     def sh(self, command: str, timeout: float = 12.0) -> str:
         if self.serial_sock is None:
             raise RuntimeError("QEMU serial socket is not connected.")
-        marker = f"__QNX_DONE_{int(time.time() * 100000)}__"
-        self.serial_sock.sendall((f"{command}; echo {marker}\n").encode("utf-8"))
+        ts_id = int(time.time() * 100000)
+        marker = f"__QNX_DONE_{ts_id}__"
+        # Split the echoed marker literal in shell quotes so ksh command-line echo never triggers early return
+        self.serial_sock.sendall((f'{command}; echo "__QNX_""DONE_{ts_id}__"\n').encode("utf-8"))
         out = ""
         end = time.time() + timeout
         while time.time() < end:

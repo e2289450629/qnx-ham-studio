@@ -153,13 +153,17 @@ def create_app(
                     headers=SECURITY_HEADERS,
                 )
         if request.method in ("POST", "PUT", "PATCH"):
-            body = await request.body()
-            if len(body) > MAX_REQUEST_BODY_BYTES:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": f"Request body exceeds {MAX_REQUEST_BODY_BYTES} byte limit."},
-                    headers=SECURITY_HEADERS,
-                )
+            # Stream chunk-by-chunk with an early bound so chunked Transfer-Encoding cannot OOM memory
+            chunks = bytearray()
+            async for chunk in request.stream():
+                chunks.extend(chunk)
+                if len(chunks) > MAX_REQUEST_BODY_BYTES:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": f"Request body exceeds {MAX_REQUEST_BODY_BYTES} byte limit."},
+                        headers=SECURITY_HEADERS,
+                    )
+            request._body = bytes(chunks)
         response = await call_next(request)
         for header, value in SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
@@ -175,6 +179,13 @@ def create_app(
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> Response:
         return Response(content=FAVICON_SVG, media_type="image/svg+xml")
+
+    @app.get("/og-preview.png", include_in_schema=False)
+    def og_preview() -> Response:
+        img = root / "docs" / "assets" / "workbench-guardian-promotion.png"
+        if img.is_file():
+            return FileResponse(str(img), media_type="image/png")
+        raise HTTPException(status_code=404, detail="Preview image not found.")
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots_txt() -> PlainTextResponse:
@@ -274,6 +285,7 @@ def create_app(
 
     @app.post("/mcp", tags=["Discovery"], summary="Model Context Protocol (MCP) Streamable HTTP JSON-RPC 2.0 endpoint")
     async def mcp_http_endpoint(request: Request) -> Response:
+        _verify_api_token(request, state["api_token"])
         try:
             payload = await request.json()
         except Exception as exc:
@@ -292,8 +304,8 @@ def create_app(
     def api_health() -> dict[str, Any]:
         live_reachable = False
         try:
-            _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"], timeout=0.4)
-            live_reachable = True
+            probe = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"], timeout=0.4)
+            live_reachable = (probe.get("ok") is not False) and ("ham" in probe)
         except Exception:
             live_reachable = False
         sha_ok, _ = verify_sha256_manifest(evidence_dir)
@@ -351,7 +363,8 @@ def create_app(
         }
 
     @app.post("/api/synthesize", tags=["Topologies"], summary="Synthesize a validated QNX 8.0 HA topology from natural language")
-    def api_synthesize(req: SynthesizeRequest) -> dict[str, Any]:
+    def api_synthesize(req: SynthesizeRequest, request: Request) -> dict[str, Any]:
+        _verify_api_token(request, state["api_token"])
         if not req.prompt.strip():
             raise HTTPException(status_code=400, detail="Prompt must not be empty.")
         return synthesize_topology_from_prompt(req.prompt)
@@ -407,9 +420,14 @@ def create_app(
     @app.get("/api/live/status", tags=["Live Target"], summary="Poll live QNX 8.0 QEMU target microkernel state")
     def api_live_status() -> dict[str, Any]:
         try:
-            return _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"])
+            res = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"])
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Live QNX QEMU target unreachable: {exc}") from exc
+        if res.get("ok") is False or "ham" not in res:
+            err = res.get("error", "malformed_agent_status")
+            status_code = 401 if err == "unauthorized" else 502
+            raise HTTPException(status_code=status_code, detail=f"QNX target agent error: {err}")
+        return res
 
     @app.post("/api/live/inject", tags=["Live Target"], summary="Dispatch an authenticated chaos fault command to the live QNX 8.0 target")
     def api_live_inject(req: InjectRequest, request: Request) -> dict[str, Any]:
