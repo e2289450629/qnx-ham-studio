@@ -77,7 +77,14 @@ jobs:
           qnx-ham scan /tmp/generated-adas-multi --strict
           qnx-ham scan /tmp/generated-blackbox --strict
 
-      - name: Verify QNX 8.0 proof bundle and SHA-256 manifest
+      - name: Verify QNX 8.0 proof bundle, 2-RM ADAS isolation, and SHA-256 manifest
         run: |
           qnx-ham check-evidence evidence/qnx800-x86_64-qemu --junit /tmp/proof-ci.xml
           (cd evidence/qnx800-x86_64-qemu && sha256sum -c SHA256SUMS.txt)
+          python -c "import json; d=json.load(open('evidence/qnx800-x86_64-qemu/multi_rm_proof.json')); assert d['passed'] and d['radar_sensor_rm']['self_healed'] and d['brake_actuator_rm']['unaffected'] and d['brake_actuator_rm']['client_after']['reopen_count']==0"
+
+      - name: Verify zero-backend static demo bundle export
+        run: |
+          qnx-ham export-demo --out /tmp/qnx-demo-ci
+          test -f /tmp/qnx-demo-ci/index.html
+          test -f /tmp/qnx-demo-ci/demo-data.json

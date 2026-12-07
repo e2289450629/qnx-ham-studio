@@ -947,3 +947,51 @@ entities:
     assert r_san.status_code == 200
     assert ".." not in r_san.json()["report"]["target"]
     assert "\n" not in r_san.json()["report"]["target"]
+
+
+def test_static_demo_export_image_examples_action_and_security_policy(tmp_path: Path) -> None:
+    import yaml
+    from fastapi.testclient import TestClient
+
+    from qnx_ham_studio.server import create_app
+
+    # 1. /api/examples/images endpoint returns flawed + valid QNX 8.0 IFS samples
+    app = create_app(repo_root=REPO_ROOT, mode="replay")
+    tc = TestClient(app)
+    r_imgs = tc.get("/api/examples/images")
+    assert r_imgs.status_code == 200
+    img_names = [s["name"] for s in r_imgs.json()["samples"]]
+    assert "examples/flawed_system_files.custom" in img_names
+    assert "examples/valid_system_files.custom" in img_names
+
+    # 2. Zero-backend static demo bundle export (GitHub Pages ready)
+    out_dir = tmp_path / "demo"
+    assert cli_main(["export-demo", "--repo-root", str(REPO_ROOT), "--out", str(out_dir)]) == 0
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert 'data-static-demo="true"' in html
+    assert 'href="./styles.css"' in html
+    assert 'src="./app.js"' in html
+    assert 'style="' not in html
+    assert "\u2014" not in html and "\u2013" not in html
+
+    bundle = json.loads((out_dir / "demo-data.json").read_text(encoding="utf-8"))
+    assert bundle["static_demo"] is True
+    assert len(bundle["topologies"]) >= 5
+    bad_topo = next(t for t in bundle["topologies"] if t["name"] == "degraded-spof-bad.yaml")
+    assert bad_topo["report"]["passed"] is False
+    assert bad_topo["repaired"] is not None
+    assert bad_topo["repaired"]["report"]["passed"] is True
+    assert len(bundle["c_samples"]) >= 3
+    assert len(bundle["image_samples"]) >= 2
+    assert bundle["evidence"]["multi_rm_proof"]["passed"] is True
+    assert "Section 4.6(i)" in bundle["evidence"]["report_md"]
+    assert "<testsuite" in bundle["evidence"]["junit_xml"]
+
+    # 3. Reusable GitHub Action (action.yml) and SECURITY.md exist and parse cleanly
+    action_data = yaml.safe_load((REPO_ROOT / "action.yml").read_text(encoding="utf-8"))
+    assert action_data["runs"]["using"] == "composite"
+    assert {"topology", "c-path", "image-file", "strict", "sarif-dir"} <= set(action_data["inputs"].keys())
+
+    sec_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert "procmgr_ability" in sec_md and "127.0.0.1" in sec_md
+

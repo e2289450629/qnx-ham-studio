@@ -4,9 +4,13 @@
 
 # QNX-HAM Studio
 
-**Declarative High-Availability, Microkernel Self-Healing, QNX C/C++ Anti-Pattern Scanner, IFS Image Checker, `/proc/ham` Introspection, and Chaos Verification Workbench for QNX OS 8.0**
+**Declarative High-Availability, Microkernel Self-Healing, QNX 8.0 C/C++ & IFS Static Scanner, and Chaos Verification Workbench for QNX OS 8.0.**
 
-Built natively on QNX OS 8.0's High Availability Framework (`ham`, Guardian mirroring, `libham`, `/proc/ham`, native microkernel Pulses, `CONDSTATE`, `CONDRAISE`, `CONDABNORMALDEATH`) and microkernel Resource Manager isolation. Audit declarative `ha-topology.yaml` specs against 12 QNX 8.0 resilience rules (`HAM001`–`HAM012`), static-scan real QNX C/C++ driver source trees (`qnx-ham scan`, 12 rules `QNXC001`–`QNXC012`), validate `mkqnximage` / `.build` IFS manifests (`qnx-ham check-image`, `QNXIMG001`–`QNXIMG006`), introspect live `/proc/ham` virtual filesystems on any QNX 8.0 target (`qnx-ham inspect --export-yaml`), generate multi-entity and black-box external supervisor C11 projects (`qcc`), inject real microkernel faults in QEMU (including generic `KILL_ENTITY <name>` and killing `ham` itself), and verify zero-crash, event-driven FD-preserving client recovery with CI-ready SARIF 2.1.0, JUnit XML, and SHA-256 evidence manifests.
+QNX-HAM Studio brings QNX OS 8.0's native **High Availability Manager (`ham`, Guardian mirroring, `libham`, `/proc/ham`, microkernel Pulses, `CONDSTATE`, `CONDRAISE`, `CONDABNORMALDEATH`)** into a complete developer workflow: catch QNX 8.0 HA & migration bugs in CI before flashing, replace missing QNX 7.1 `libha` with a thread-safe Apache-2.0 `dup2()` header library, generate zero-warning multi-entity C11 scaffolds, and verify live microkernel self-healing in QEMU.
+
+- **Try Online (Zero Install, 1-Second Replay):** [Live Interactive Avionics Workbench (GitHub Pages)](https://e2289450629.github.io/qnx-ham-studio/) - click **Kill HAM Itself**, scrub 12 captured QNX 8.0 frames, auto-fix 9 YAML SPOFs, and inspect C/IFS SARIF scans directly in your browser.
+- **Zero-SDP Developer Tooling:** `qnx-ham scan` (12 C/C++ rules `QNXC001-QNXC012`), `qnx-ham check-image` (6 IFS rules `QNXIMG001-QNXIMG006`), `qnx-ham audit` (12 YAML rules `HAM001-HAM012`), reusable [GitHub Action (`action.yml`)](action.yml), and MCP/A2A agent endpoints.
+- **Proven on Live QNX OS 8.0 QEMU:** **60/60** managed fault trials passed vs. **60/60** unguarded baseline failures/leaks (`0` client crashes, `0` orphan FDs) + **2-RM ADAS isolation proof** + **10 consecutive HAM Guardian self-resurrections**, cryptographically sealed in `SHA256SUMS.txt`.
 
 > **QNX Non-Commercial License v7 Section 4.6(i) Compliance:** All verification metrics in this repository report **functional application recovery outcomes** (PID transitions, HAM condition firings, native microkernel pulse deliveries & wakeups, recovery callback state syncs, fallback transitions, multi-RM isolation, client crash counts, and microkernel open-FD counts via `ConnectServerInfo()`). No QNX OS performance benchmarks or cross-OS comparisons are measured or published.
 
@@ -21,6 +25,33 @@ Built natively on QNX OS 8.0's High Availability Framework (`ham`, Guardian mirr
 ![120-Trial Verified Proof Matrix, 15 Live Microkernel Checks, and SHA-256 Manifest](docs/assets/workbench-proof-matrix.png)
 
 </details>
+
+---
+
+## Why QNX OS 8.0 Microkernel? (QNX-Specific Primitives Matrix)
+
+QNX-HAM Studio is built around capabilities unique to QNX OS 8.0's microkernel architecture that cannot be cleanly replicated by monolithic-kernel service managers (such as Linux `systemd`):
+
+| QNX OS 8.0 Native Primitive | How QNX-HAM Studio Uses It | Why Monolithic OS Supervisors Fall Short |
+|---|---|---|
+| **User-Space Resource Managers (`resmgr_attach` / `dispatch_block`)** | Faulting drivers (`SIGSEGV` / `SIGKILL` / deadlock) fail strictly inside an isolated user process; another RM (`brake_actuator_rm`) runs with `0` disruption. | Kernel-space drivers share kernel memory; a null dereference or deadlock risks a full kernel panic. |
+| **HAM Guardian Mirror (`DCMD_HAM_GUARDATTACH`)** | Killing `/system/bin/ham` itself via `SIGKILL` promotes its Guardian into the new HAM daemon and respawns a fresh Guardian (`10/10` consecutive kills verified). | Terminating a single user-space watchdog or PID 1 supervisor leaves services unmonitored or halts the host. |
+| **`/proc/ham` Live Virtual Filesystem** | `ham_studio_agent` and `qnx-ham inspect` traverse `/proc/ham/<entity>/<condition>/<action>` natively on any QNX 8.0 node and reverse-export valid YAML topologies. | No kernel-integrated hierarchical HA condition/action virtual filesystem exists by default. |
+| **Zero-Copy Microkernel Pulses (`ham_action_notify_pulse` + `ChannelCreate`)** | HAM delivers 5 distinct native pulses (`code=10/11/12/13/14`) directly to client channels, waking `pthread_cond_timedwait()` immediately (`30/30` verified). | Clients must rely on external brokers, polling loops, or heavier socket IPC to notice driver transitions. |
+| **Pathname Transparent Hand-Off + `qnx_ha_client.h` (`dup2`)** | Primary RM or `aegis_fallback_ctl` re-mounts `/dev/aegis/telemetry`; `qnx_ha_client.h` restores the exact original FD slot (`orig_fd == cur_fd == 3`, `0` leaks via `ConnectServerInfo()`). | Legacy QNX 7.1 `libha` is absent in SDP 8.0; naive POSIX `open()` retries leak FDs (`4 -> 14` proven in our baseline). |
+
+---
+
+## QNX 7.1 `libha` to QNX 8.0 `qnx_ha_client.h` Quick Migration
+
+QNX SDP 8.0 ships `libham` without legacy QNX 7.1 `libha` (`<ha/ha.h>`). Drop [`target/include/qnx_ha_client.h`](target/include/qnx_ha_client.h) (Apache-2.0, single header, zero extra IFS `.so`) directly into any QNX 8.0 client ([full guide](docs/QNX_HA_CLIENT.md)):
+
+| Legacy QNX 7.1 `libha` (`-lha`) | QNX OS 8.0 `qnx_ha_client.h` (Header-Only) | Key Guarantee |
+|---|---|---|
+| `ha_open(path, oflag, rfn, ...)` | `qnx_ha_open(&conn, path, oflag, 1, retries, backoff_ms)` | Bounded startup retry + absolute path validation |
+| `ha_attach(fd, rfn, rhdl, flags)` | `qnx_ha_set_recovery_cb(&conn, cb, ctx)` | Runs under `pthread_mutex_t` right after `dup2()` to re-sync device config |
+| `ha_reopen(fd, path, oflag, ...)` | `qnx_ha_reopen(&conn)` | Atomic `open()` + `dup2(fresh, orig_fd)` + `FD_CLOEXEC` preservation (`0` leaks) |
+| `devctl` / `MsgSend` / `read` / `write` | `qnx_ha_devctl` / `qnx_ha_msgsend` / `qnx_ha_read` / `qnx_ha_write` | Strict `errno` classification (retries teardown errors, never masks `EINVAL`/`EACCES`) |
 
 ---
 
@@ -80,41 +111,57 @@ flowchart LR
 
 ---
 
-## Try It in 10 Seconds (No QNX License Required)
+## Try It in 10 Seconds (No QNX License Required - Linux, macOS & Windows)
 
-Judges and developers without QNX SDP 8.0 installed can run the C/C++ anti-pattern scanner, IFS image checker, static YAML auditor, multi-entity & black-box C11 generator, host C11 unit tests, evidence verifier, and interactive Replay Workbench immediately:
+Judges and developers without QNX SDP 8.0 installed can either open the **[Online Static Workbench](https://e2289450629.github.io/qnx-ham-studio/)** in 1 click, or run the full host CLI, C/C++ scanner, IFS checker, YAML auditor, multi-entity C11 generator, and local Workbench immediately (uses cross-platform `./out/` paths):
 
 ```bash
 git clone https://github.com/e2289450629/qnx-ham-studio.git
 cd qnx-ham-studio
 pip install -e "./host[dev]"
+mkdir -p out
 
 # 1. Static-scan real QNX C source code (12 rules QNXC001-QNXC012 + SARIF 2.1.0)
 qnx-ham scan target/src --strict
-qnx-ham scan examples/flawed_lidar_driver.c --sarif /tmp/lidar.sarif --junit /tmp/lidar.xml
+qnx-ham scan examples/flawed_lidar_driver.c --sarif out/lidar.sarif --junit out/lidar.xml
 
-# 2. Static-check QNX mkqnximage / IFS manifests (QNXIMG001-QNXIMG006)
+# 2. Static-check QNX mkqnximage / IFS manifests (6 rules QNXIMG001-QNXIMG006)
 qnx-ham check-image examples/valid_system_files.custom --strict
-qnx-ham check-image examples/flawed_system_files.custom
+qnx-ham check-image examples/flawed_system_files.custom --sarif out/image.sarif
 
 # 3. Catch 9 YAML SPOF / HAMHBEATMIN bugs and emit a repair diff (exits 1 -> repaired exits 0)
-qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/repaired.yaml --sarif /tmp/audit.sarif
-qnx-ham audit /tmp/repaired.yaml --strict
+qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired out/repaired.yaml --sarif out/audit.sarif
+qnx-ham audit out/repaired.yaml --strict
 
 # 4. Generate multi-RM ADAS & black-box external supervisor C11 projects
-qnx-ham generate topologies/adas-multi-rm-ha.yaml --out /tmp/adas-qnx8
-qnx-ham generate topologies/blackbox-external-ha.yaml --out /tmp/blackbox-qnx8
-qnx-ham scan /tmp/adas-qnx8 --strict
-qnx-ham scan /tmp/blackbox-qnx8 --strict
+qnx-ham generate topologies/adas-multi-rm-ha.yaml --out out/adas-qnx8
+qnx-ham generate topologies/blackbox-external-ha.yaml --out out/blackbox-qnx8
+qnx-ham scan out/adas-qnx8 --strict
+qnx-ham scan out/blackbox-qnx8 --strict
 
-# 5. Run host C11 unit tests for qnx_ha_client.h (Linux/macOS GCC) + pytest + SHA-256 evidence check
-gcc -Wall -Wextra -Werror -O2 -pthread -Itarget/include target/tests/test_qnx_ha_client.c -o /tmp/test_qnx_ha_client && /tmp/test_qnx_ha_client
+# 5. Verify SHA-256 evidence integrity, pytest suite, and launch the Avionics Workbench
 qnx-ham check-evidence evidence/qnx800-x86_64-qemu
 pytest host/tests -v
-
-# 6. Open the Avionics Telemetry Console Workbench in Recorded Replay mode
 qnx-ham serve --mode replay --port 8080
 # Browse to http://127.0.0.1:8080
+```
+
+> **Linux/macOS Host C11 Unit Test (GCC + ThreadSanitizer):**
+> `gcc -std=c11 -Wall -Wextra -Werror -O2 -pthread -Itarget/include target/tests/test_qnx_ha_client.c -o out/test_qnx_ha_client && ./out/test_qnx_ha_client`
+
+### Drop Into Any QNX Repo in 6 Lines (Reusable GitHub Action + SARIF Code Scanning)
+
+Add [`action.yml`](action.yml) to any QNX 8.0 repository to gate PRs on HAM topologies, C/C++ drivers, and `mkqnximage` IFS files with zero QNX SDP license required on CI runners:
+
+```yaml
+- name: QNX 8.0 High-Availability Static Guard
+  uses: e2289450629/qnx-ham-studio@main
+  with:
+    topology: topologies/telemetry-ha.yaml
+    c-path: target/src
+    image-file: examples/valid_system_files.custom
+    strict: "true"
+    sarif-dir: qnx-ham-reports
 ```
 
 ---
@@ -223,7 +270,7 @@ Across all 10 consecutive HAM assassinations (`kill_ham_guardian`), supervision 
   - **Model Context Protocol (MCP):** Run `qnx-ham mcp` (stdio) or `POST /mcp` (Streamable HTTP JSON-RPC 2.0) for `audit_topology`, `scan_c_source`, `check_qnx_image`, `generate_scaffold`, `synthesize_topology`, and `get_proof_evidence`.
   - **A2A Agent Card:** `GET /.well-known/agent.json` (alias `/.well-known/agent-card.json`) + enriched `/openapi.json`.
   - **LLMs / Answer Engine Guide:** [llms.txt](llms.txt) (served at `/llms.txt`) plus JSON-LD (`SoftwareApplication` & `FAQPage`) and OpenGraph metadata (`/og-preview.png`) in `web/index.html`.
-- **Security Hardening Summary:** Target C11 binaries build with PIE, Full RELRO, stack-protector-strong, and `_FORTIFY_SOURCE=2`; Resource Managers drop unneeded QNX abilities via `procmgr_ability()`, validate pulse subscriber PIDs via `ConnectClientInfoExt()`, and require explicit `-F` + root for chaos `devctl()`s; `ham_studio_agent` enforces constant-time token auth (`-k` / `QNX_HAM_AGENT_TOKEN`) and strict entity-name validation (`[A-Za-z0-9_-]{1,64}`) on `KILL_ENTITY`; `qnx-ham check-evidence` cryptographically verifies every file in `SHA256SUMS.txt`.
+- **Security Policy & Threat Model:** See [SECURITY.md](SECURITY.md) for Target (`PIE`, Full RELRO, `procmgr_ability()`, opt-in `-F` chaos gating, constant-time auth) and Host (loopback default, strict no-`'unsafe-inline'` CSP, ReDoS/YAML-bomb/SSRF defenses, SHA-256 verification) hardening guarantees.
 
 ## Frequently Asked Questions (FAQ)
 
@@ -234,6 +281,8 @@ Across all 10 consecutive HAM assassinations (`kill_ham_guardian`), supervision 
 - **What happens if `/system/bin/ham` itself is killed with `SIGKILL`?**
   HAM mirrors its state to its built-in Guardian process (`DCMD_HAM_GUARDATTACH`). On `SIGKILL`, the Guardian immediately promotes to become the new HAM daemon, spawns a fresh Guardian mirror, and continues recovering Resource Managers and delivering microkernel Pulses without interruption.
 
-## License
+## License & Affiliation Disclaimer
 
 Apache License 2.0 - see [LICENSE](LICENSE).
+
+*QNX-HAM Studio is an independent open-source community project built for QNX OS 8.0; it is not officially affiliated with or endorsed by BlackBerry Limited or QNX Software Systems. QNX is a trademark of BlackBerry Limited.*

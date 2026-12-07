@@ -28,6 +28,7 @@ from .reports import (
     write_sha256_manifest,
 )
 from .schema import load_topology
+from .static_demo import export_static_demo
 from .verifier import run_full_proof_suite
 
 
@@ -279,6 +280,14 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return serve_stdio(Path(args.repo_root).resolve())
 
 
+def cmd_export_demo(args: argparse.Namespace) -> int:
+    written = export_static_demo(Path(args.repo_root).resolve(), Path(args.out))
+    print(f"Exported zero-backend static demo bundle to {Path(args.out).resolve()} ({len(written)} files):")
+    for fpath in written:
+        print(f"  - {fpath.name} ({fpath.stat().st_size} bytes)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qnx-ham",
@@ -365,6 +374,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp = sub.add_parser("mcp", help="Run the QNX-HAM Studio Model Context Protocol (MCP) stdio server")
     p_mcp.add_argument("--repo-root", default=".")
     p_mcp.set_defaults(func=cmd_mcp)
+
+    p_demo = sub.add_parser("export-demo", help="Export zero-backend static GitHub Pages bundle of the Workbench")
+    p_demo.add_argument("-o", "--out", default="docs/demo", help="Output directory (default: docs/demo)")
+    p_demo.add_argument("--repo-root", default=".")
+    p_demo.set_defaults(func=cmd_export_demo)
 
     return parser
 

@@ -3,11 +3,15 @@
   "use strict";
 
   const state = {
+    staticDemo: document.documentElement.dataset.staticDemo === "true",
+    staticBundle: null,
     mode: "replay",
     canvasView: "runtime", // "runtime" | "spec"
     timelineSubView: "events", // "events" | "hamlog" | "hamtree"
+    scanMode: "c", // "c" | "image"
     topologies: [],
     cSamples: [],
+    imageSamples: [],
     evidence: null,
     timeline: [],
     frameIndex: 0,
@@ -36,6 +40,8 @@
     lastSnapshotPhase: "",
     lastSnapshotKey: "",
     toastHideTimer: null,
+    tourDone: new Set(),
+    pendingHealAnim: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -97,6 +103,50 @@
     return headers;
   }
 
+  function requestApiTokenDialog() {
+    return new Promise((resolve) => {
+      const dlg = $("auth-dialog");
+      const form = $("auth-dialog-form");
+      const input = $("auth-token-input");
+      const cancelBtn = $("btn-auth-cancel");
+      const clearBtn = $("btn-auth-clear");
+      if (!dlg || typeof dlg.showModal !== "function") {
+        resolve("");
+        return;
+      }
+      input.value = sessionStorage.getItem("qnx_ham_api_token") || "";
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        form.removeEventListener("submit", onSubmit);
+        cancelBtn.removeEventListener("click", onCancel);
+        clearBtn.removeEventListener("click", onClear);
+        dlg.removeEventListener("close", onClose);
+        if (dlg.open) dlg.close();
+        resolve(val);
+      };
+      const onSubmit = (ev) => {
+        ev.preventDefault();
+        finish(input.value.trim());
+      };
+      const onCancel = () => finish("");
+      const onClear = () => {
+        sessionStorage.removeItem("qnx_ham_api_token");
+        input.value = "";
+        showToast("Cleared saved session API token");
+        finish("");
+      };
+      const onClose = () => finish("");
+      form.addEventListener("submit", onSubmit);
+      cancelBtn.addEventListener("click", onCancel);
+      clearBtn.addEventListener("click", onClear);
+      dlg.addEventListener("close", onClose);
+      dlg.showModal();
+      input.focus();
+    });
+  }
+
   async function postJsonWithAuth(url, bodyObj) {
     let res = await fetch(url, {
       method: "POST",
@@ -105,9 +155,9 @@
     });
     if (res.status === 401) {
       sessionStorage.removeItem("qnx_ham_api_token");
-      const entered = window.prompt("This server requires an API token (--api-token / X-API-Key):");
-      if (entered && entered.trim()) {
-        sessionStorage.setItem("qnx_ham_api_token", entered.trim());
+      const entered = await requestApiTokenDialog();
+      if (entered) {
+        sessionStorage.setItem("qnx_ham_api_token", entered);
         res = await fetch(url, {
           method: "POST",
           headers: apiHeaders(true),
@@ -119,6 +169,18 @@
       }
     }
     return res;
+  }
+
+  function downloadBlobText(filename, text, mimeType) {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function escapeHtml(text) {
@@ -589,10 +651,13 @@
     }
   }
 
-  /* ---- Dynamic Declarative YAML Architecture Graph (800x412 crisp layout, zero ugly truncation) ---- */
-  function renderSpecTopologySvg(spec, report) {
+  /* ---- Dynamic Declarative YAML Architecture Graph (800x412 crisp layout + staggered heal rings) ---- */
+  function renderSpecTopologySvg(spec, report, triggerHeal = false) {
     const svg = $("spec-svg");
     if (!svg || !spec) return;
+
+    const healOn = Boolean(triggerHeal && report && report.passed);
+    const healCls = (slot) => (healOn ? `spec-node-healed heal-d${Math.min(slot, 3)}` : "");
 
     const findings = (report && report.findings) || [];
     const guardianOk = Boolean(spec.ham && spec.ham.guardian);
@@ -648,7 +713,8 @@
       `<line class="svg-edge ${guardianOk ? "edge-flow-slow" : ""}" x1="${hamX + hamW}" y1="${hamY + 39}" x2="${gX - 2}" y2="${gY + 39}" stroke="${gStroke}" stroke-width="1.8" stroke-dasharray="6 5" marker-start="url(#${guardianOk ? "s-arr-blue" : "s-arr-red"})" marker-end="url(#${guardianOk ? "s-arr-blue" : "s-arr-red"})" />`,
       `<rect x="322" y="${hamY + 19}" width="154" height="16" rx="3" fill="#0B1017" stroke="#1F2C3D" stroke-width="0.8" />`,
       `<text x="${(hamX + hamW + gX) / 2}" y="${hamY + 30}" text-anchor="middle" class="svg-edge-label">${guardianOk ? "DCMD_HAM_GUARDATTACH" : "NO GUARDIAN MIRROR"}</text>`,
-      `<g class="spec-node-clickable" data-node-id="ham" data-node-kind="ham">
+      `<g class="spec-node-clickable ${healCls(0)}" data-node-id="ham" data-node-kind="ham">
+        <rect class="spec-heal-ring" x="${hamX}" y="${hamY}" width="${hamW}" height="${hamH}" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
         <rect x="${hamX}" y="${hamY}" width="${hamW}" height="${hamH}" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
         <path d="M ${hamX + 1} ${hamY + 7} Q ${hamX + 1} ${hamY + 1} ${hamX + 7} ${hamY + 1} L ${hamX + hamW - 7} ${hamY + 1} Q ${hamX + hamW - 1} ${hamY + 1} ${hamX + hamW - 1} ${hamY + 7} L ${hamX + hamW - 1} ${hamY + 26} L ${hamX + 1} ${hamY + 26} Z" fill="#182231" />
         <circle cx="${hamX + 13}" cy="${hamY + 14}" r="3.1" fill="#18B89A" />
@@ -656,7 +722,8 @@
         <text x="${hamX + 13}" y="${hamY + 46}" class="svg-node-mono">verbosity: ${num(spec.ham && spec.ham.verbosity, 2)} | entities: ${(spec.entities || []).length}</text>
         <text x="${hamX + 13}" y="${hamY + 65}" class="svg-node-sub">QNX OS 8.0 High Availability Manager</text>
       </g>`,
-      `<g class="spec-node-clickable" data-node-id="ham.guardian" data-node-kind="guardian">
+      `<g class="spec-node-clickable ${healCls(0)}" data-node-id="ham.guardian" data-node-kind="guardian">
+        <rect class="spec-heal-ring" x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="7" fill="none" stroke="#4DA3FF" stroke-width="2" />
         <rect x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="7" fill="${gFill}" stroke="${gStroke}" stroke-width="1.6" ${gDash} />
         <path d="M ${gX + 1} ${gY + 7} Q ${gX + 1} ${gY + 1} ${gX + 7} ${gY + 1} L ${gX + gW - 7} ${gY + 1} Q ${gX + gW - 1} ${gY + 1} ${gX + gW - 1} ${gY + 7} L ${gX + gW - 1} ${gY + 26} L ${gX + 1} ${gY + 26} Z" fill="${gHead}" />
         <circle cx="${gX + 13}" cy="${gY + 14}" r="3.1" fill="${gStroke}" />
@@ -691,7 +758,8 @@
 
       parts.push(
         `<path class="svg-edge ${hasErr ? "" : "edge-flow-slow"}" d="M ${hamX + 64 + idx * 48} ${hamY + hamH} L ${hamX + 64 + idx * 48} ${rmY - 16} L ${cx} ${rmY - 16} L ${cx} ${rmY - 2}" fill="none" stroke="${stroke}" stroke-width="1.5" ${hasErr ? "" : 'stroke-dasharray="5 4"'} marker-end="url(#${hasErr ? "s-arr-red" : "s-arr-teal"})" />`,
-        `<g class="spec-node-clickable" data-node-id="${escapeHtml(rm.id)}" data-node-kind="rm">
+        `<g class="spec-node-clickable ${healCls(1)}" data-node-id="${escapeHtml(rm.id)}" data-node-kind="rm">
+          <rect class="spec-heal-ring" x="${x}" y="${rmY}" width="${rmW}" height="${rmH}" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
           <rect x="${x}" y="${rmY}" width="${rmW}" height="${rmH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
           <path d="M ${x + 1} ${rmY + 7} Q ${x + 1} ${rmY + 1} ${x + 7} ${rmY + 1} L ${x + rmW - 7} ${rmY + 1} Q ${x + rmW - 1} ${rmY + 1} ${x + rmW - 1} ${rmY + 7} L ${x + rmW - 1} ${rmY + 26} L ${x + 1} ${rmY + 26} Z" fill="${headFill}" />
           <circle cx="${x + 12}" cy="${rmY + 14}" r="3.1" fill="${stroke}" />
@@ -757,7 +825,8 @@
       const subSize = denseBot ? "9.5" : "10.5";
 
       parts.push(
-        `<g class="spec-node-clickable" data-node-id="${escapeHtml(obj.id)}" data-node-kind="${escapeHtml(item.kind)}">
+        `<g class="spec-node-clickable ${healCls(isFb ? 2 : 3)}" data-node-id="${escapeHtml(obj.id)}" data-node-kind="${escapeHtml(item.kind)}">
+          <rect class="spec-heal-ring" x="${x}" y="${bY}" width="${bW}" height="${bH}" rx="7" fill="none" stroke="${stroke}" stroke-width="2" />
           <rect x="${x}" y="${bY}" width="${bW}" height="${bH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />
           <path d="M ${x + 1} ${bY + 7} Q ${x + 1} ${bY + 1} ${x + 7} ${bY + 1} L ${x + bW - 7} ${bY + 1} Q ${x + bW - 1} ${bY + 1} ${x + bW - 1} ${bY + 7} L ${x + bW - 1} ${bY + 25} L ${x + 1} ${bY + 25} Z" fill="${headFill}" />
           <circle cx="${x + 10}" cy="${bY + 13}" r="2.8" fill="${stroke}" />
@@ -1122,10 +1191,27 @@
       })
       .join("");
     track.querySelectorAll(".scrub-seg").forEach((btn) => {
+      const idx = Number(btn.dataset.scrubIdx);
+      const preview = () => {
+        const ev = state.timeline[idx];
+        if (ev && $("replay-detail")) {
+          $("replay-detail").textContent = `#${String(idx + 1).padStart(2, "0")} ${ev.scenario}: ${ev.detail}`;
+        }
+      };
+      const restore = () => {
+        const cur = state.timeline[state.frameIndex];
+        if (cur && $("replay-detail")) {
+          $("replay-detail").textContent = cur.detail;
+        }
+      };
+      btn.addEventListener("mouseenter", preview);
+      btn.addEventListener("focus", preview);
+      btn.addEventListener("mouseleave", restore);
+      btn.addEventListener("blur", restore);
       btn.addEventListener("click", () => {
         stopAutoplay();
         setCanvasView("runtime");
-        selectReplayFrame(Number(btn.dataset.scrubIdx));
+        selectReplayFrame(idx);
       });
     });
   }
@@ -1295,6 +1381,10 @@
   }
 
   function setMode(mode) {
+    if (mode === "live" && state.staticDemo) {
+      showToast("Online static demo: run `qnx-ham serve --mode live` locally for live QEMU TCP :5555 control");
+      return;
+    }
     state.modeEpoch += 1;
     state.mode = mode;
     if (state.liveAbort) {
@@ -1397,8 +1487,129 @@
     }
   }
 
-  async function runAuditAndCodegen() {
+  function applyAuditAndScaffoldData(rep, spec, files, triggerHeal = false) {
+    state.lastRepairedYaml = (rep && rep.repaired_yaml) || "";
+    state.lastAuditReport = rep;
+    state.lastParsedSpec = spec || null;
+    updateTabBadge("badge-auditor", rep.error_count, rep.passed);
+
+    if (state.canvasView === "spec" && state.lastParsedSpec) {
+      renderSpecTopologySvg(state.lastParsedSpec, rep, triggerHeal);
+      setStageBanner(
+        rep.passed
+          ? `YAML Audit: PASS (${rep.topology_name})`
+          : `YAML Audit: FAIL (${rep.error_count} SPOF error(s))`,
+        rep.passed ? "ok" : "fault"
+      );
+      const ents = (state.lastParsedSpec.entities || []).filter((e) => e.kind !== "fallback");
+      const fbs = (state.lastParsedSpec.entities || []).filter((e) => e.kind === "fallback");
+      const clis = state.lastParsedSpec.clients || [];
+      const guardOn = Boolean(state.lastParsedSpec.ham && state.lastParsedSpec.ham.guardian);
+      updateTelemetryHud({
+        kMode: "AUDIT",
+        kFd: "NODES",
+        kPulses: "RULES",
+        kCb: "GUARDIAN",
+        modeLabel: rep.passed ? "PASS" : "FAIL",
+        modeTone: rep.passed ? "ok" : "fault",
+        fdLabel: `${ents.length}RM ${fbs.length}FB ${clis.length}CLI`,
+        fdOk: rep.passed,
+        pulseLabel: `${rep.error_count}E / ${rep.warning_count}W`,
+        pulseActive: false,
+        cbLabel: guardOn ? "ENABLED" : "DISABLED",
+        cbTone: guardOn ? "guard" : "fault",
+      });
+    }
+
+    $("audit-verdict").className = `audit-verdict ${rep.passed ? "is-pass" : "is-fail"}`;
+    $("audit-verdict").textContent = rep.passed
+      ? `PASS: ${rep.topology_name} (0 errors, ${rep.warning_count} warnings)`
+      : `FAIL: ${rep.error_count} SPOF error(s), ${rep.warning_count} warning(s)`;
+
+    $("btn-apply-repair").disabled = rep.error_count === 0 && rep.warning_count === 0;
+
+    if (!rep.findings.length) {
+      $("findings-list").innerHTML =
+        '<div class="finding-item"><div class="finding-title txt-ok">All 12 QNX 8.0 HAM &amp; HA-reopen rules passed.</div></div>';
+      $("diff-box").classList.add("hidden");
+    } else {
+      $("findings-list").innerHTML = rep.findings
+        .map(
+          (f) => `
+        <div class="finding-item finding-clickable" data-path="${escapeHtml(f.path)}" data-rule="${escapeHtml(f.rule_id)}">
+          <div class="finding-title">
+            <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${escapeHtml(f.rule_id)}</span>
+            <span>${escapeHtml(f.title)}</span>
+          </div>
+          <div class="finding-meta mono">${escapeHtml(f.path)} | ${escapeHtml(f.qnx_api_ref)}</div>
+          <div class="finding-fix">Fix: ${escapeHtml(f.suggested_fix)}</div>
+        </div>
+      `
+        )
+        .join("");
+      $("findings-list").querySelectorAll(".finding-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const p = el.dataset.path || "";
+          const mParen = p.match(/\(([^)]+)\)/);
+          const editor = $("yaml-editor");
+          if (editor && editor.value) {
+            const needle = p.startsWith("ham.guardian")
+              ? "guardian:"
+              : mParen
+              ? `id: ${mParen[1]}`
+              : p.split(".")[0];
+            const idx = editor.value.indexOf(needle);
+            if (idx >= 0) {
+              const lineNum = editor.value.slice(0, idx).split("\n").length;
+              selectTextareaLine(editor, lineNum);
+            }
+          }
+        });
+      });
+      if (rep.unified_diff) {
+        renderDiffHtml($("diff-box"), rep.unified_diff);
+        $("diff-box").classList.remove("hidden");
+      }
+    }
+
+    if (files) {
+      state.generatedFiles = files;
+      const sel = $("scaffold-file-select");
+      const names = Object.keys(state.generatedFiles);
+      sel.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+      if (names.length) {
+        state.activeScaffoldFile = names[0];
+        renderHighlightedCode($("scaffold-code"), state.generatedFiles[names[0]], names[0]);
+      }
+    }
+  }
+
+  async function runAuditAndCodegen(triggerHeal = false) {
     const yamlText = $("yaml-editor").value;
+    if (state.staticDemo) {
+      const trimmed = yamlText.trim();
+      for (const topo of state.topologies) {
+        if (topo.yaml_text.trim() === trimmed) {
+          applyAuditAndScaffoldData(topo.report, topo.spec, topo.files, triggerHeal);
+          return;
+        }
+        if (topo.repaired && topo.repaired.yaml_text.trim() === trimmed) {
+          applyAuditAndScaffoldData(topo.repaired.report, topo.repaired.spec, topo.repaired.files, triggerHeal);
+          return;
+        }
+      }
+      const presets = (state.staticBundle && state.staticBundle.synth_presets) || {};
+      for (const key of Object.keys(presets)) {
+        const p = presets[key];
+        if (p.yaml && p.yaml.trim() === trimmed) {
+          applyAuditAndScaffoldData(p.report, p.spec, p.files, triggerHeal);
+          return;
+        }
+      }
+      showToast("Online static demo audits bundled topologies and repairs; run `qnx-ham serve` locally for arbitrary YAML edits");
+      return;
+    }
+
     try {
       const [auditRes, genRes] = await Promise.all([
         fetch("/api/audit", {
@@ -1425,169 +1636,117 @@
       }
 
       const data = await auditRes.json();
-      const rep = data.report;
-      state.lastRepairedYaml = rep.repaired_yaml || "";
-      state.lastAuditReport = rep;
-      state.lastParsedSpec = data.spec || null;
-      updateTabBadge("badge-auditor", rep.error_count, rep.passed);
-
-      if (state.canvasView === "spec" && state.lastParsedSpec) {
-        renderSpecTopologySvg(state.lastParsedSpec, rep);
-        setStageBanner(
-          rep.passed
-            ? `YAML Audit: PASS (${rep.topology_name})`
-            : `YAML Audit: FAIL (${rep.error_count} SPOF error(s))`,
-          rep.passed ? "ok" : "fault"
-        );
-        const ents = (state.lastParsedSpec.entities || []).filter((e) => e.kind !== "fallback");
-        const fbs = (state.lastParsedSpec.entities || []).filter((e) => e.kind === "fallback");
-        const clis = state.lastParsedSpec.clients || [];
-        const guardOn = Boolean(state.lastParsedSpec.ham && state.lastParsedSpec.ham.guardian);
-        updateTelemetryHud({
-          kMode: "AUDIT",
-          kFd: "NODES",
-          kPulses: "RULES",
-          kCb: "GUARDIAN",
-          modeLabel: rep.passed ? "PASS" : "FAIL",
-          modeTone: rep.passed ? "ok" : "fault",
-          fdLabel: `${ents.length}RM ${fbs.length}FB ${clis.length}CLI`,
-          fdOk: rep.passed,
-          pulseLabel: `${rep.error_count}E / ${rep.warning_count}W`,
-          pulseActive: false,
-          cbLabel: guardOn ? "ENABLED" : "DISABLED",
-          cbTone: guardOn ? "guard" : "fault",
-        });
-      }
-
-      $("audit-verdict").className = `audit-verdict ${rep.passed ? "is-pass" : "is-fail"}`;
-      $("audit-verdict").textContent = rep.passed
-        ? `PASS: ${rep.topology_name} (0 errors, ${rep.warning_count} warnings)`
-        : `FAIL: ${rep.error_count} SPOF error(s), ${rep.warning_count} warning(s)`;
-
-      $("btn-apply-repair").disabled = rep.error_count === 0 && rep.warning_count === 0;
-
-      if (!rep.findings.length) {
-        $("findings-list").innerHTML =
-          '<div class="finding-item"><div class="finding-title txt-ok">All 12 QNX 8.0 HAM &amp; HA-reopen rules passed.</div></div>';
-        $("diff-box").classList.add("hidden");
-      } else {
-        $("findings-list").innerHTML = rep.findings
-          .map(
-            (f) => `
-          <div class="finding-item finding-clickable" data-path="${escapeHtml(f.path)}" data-rule="${escapeHtml(f.rule_id)}">
-            <div class="finding-title">
-              <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${escapeHtml(f.rule_id)}</span>
-              <span>${escapeHtml(f.title)}</span>
-            </div>
-            <div class="finding-meta mono">${escapeHtml(f.path)} | ${escapeHtml(f.qnx_api_ref)}</div>
-            <div class="finding-fix">Fix: ${escapeHtml(f.suggested_fix)}</div>
-          </div>
-        `
-          )
-          .join("");
-        $("findings-list").querySelectorAll(".finding-item").forEach((el) => {
-          el.addEventListener("click", () => {
-            const p = el.dataset.path || "";
-            const mParen = p.match(/\(([^)]+)\)/);
-            const editor = $("yaml-editor");
-            if (editor && editor.value) {
-              const needle = p.startsWith("ham.guardian")
-                ? "guardian:"
-                : mParen
-                ? `id: ${mParen[1]}`
-                : p.split(".")[0];
-              const idx = editor.value.indexOf(needle);
-              if (idx >= 0) {
-                const lineNum = editor.value.slice(0, idx).split("\n").length;
-                selectTextareaLine(editor, lineNum);
-              }
-            }
-          });
-        });
-        if (rep.unified_diff) {
-          renderDiffHtml($("diff-box"), rep.unified_diff);
-          $("diff-box").classList.remove("hidden");
-        }
-      }
-
-      if (genRes.ok) {
-        const gdata = await genRes.json();
-        state.generatedFiles = gdata.files || {};
-        const sel = $("scaffold-file-select");
-        const names = Object.keys(state.generatedFiles);
-        sel.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
-        if (names.length) {
-          state.activeScaffoldFile = names[0];
-          renderHighlightedCode($("scaffold-code"), state.generatedFiles[names[0]], names[0]);
-        }
-      }
+      const files = genRes.ok ? (await genRes.json()).files || {} : null;
+      applyAuditAndScaffoldData(data.report, data.spec, files, triggerHeal);
     } catch (err) {
       showToast(`Audit error: ${err.message}`);
     }
   }
 
+  function applyScanResult(rep, sarif, filename, isImage) {
+    state.lastCScanSarif = sarif || null;
+    state.lastCScanFilename = filename;
+    updateTabBadge("badge-cscan", rep.error_count, rep.passed);
+    if ($("btn-download-sarif")) {
+      $("btn-download-sarif").disabled = !state.lastCScanSarif;
+    }
+    const kindLabel = isImage ? "IFS / mkqnximage" : "QNX 8.0 C/C++ HAM & ResMgr";
+    const ruleCount = isImage ? 6 : 12;
+    $("cscan-verdict").className = `audit-verdict ${rep.passed ? "is-pass" : "is-fail"}`;
+    $("cscan-verdict").textContent = rep.passed
+      ? `PASS: ${rep.target} (0 errors, ${rep.warning_count} warnings)`
+      : `FAIL: ${rep.error_count} ${isImage ? "IFS" : "QNX 8.0"} bug(s), ${rep.warning_count} warning(s)`;
+
+    if (!rep.findings.length) {
+      $("cscan-findings").innerHTML =
+        `<div class="finding-item"><div class="finding-title txt-ok">All ${ruleCount} ${escapeHtml(kindLabel)} rules passed.</div></div>`;
+    } else {
+      $("cscan-findings").innerHTML = rep.findings
+        .map(
+          (f) => `
+        <div class="finding-item finding-clickable" data-line="${num(f.line, 0)}">
+          <div class="finding-title">
+            <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${escapeHtml(f.rule_id)}</span>
+            <span>L${num(f.line, 0)}: ${escapeHtml(f.title)}</span>
+          </div>
+          ${f.snippet ? `<div class="finding-meta mono">${escapeHtml(f.snippet)}</div>` : ""}
+          <div class="finding-fix">Fix: ${escapeHtml(f.suggested_fix)}</div>
+        </div>
+      `
+        )
+        .join("");
+      $("cscan-findings").querySelectorAll(".finding-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const ln = Number(el.dataset.line || 0);
+          if (ln > 0) {
+            $("cscan-findings").querySelectorAll(".finding-item").forEach((x) => x.classList.remove("is-highlighted"));
+            el.classList.add("is-highlighted");
+            selectTextareaLine($("cscan-editor"), ln);
+          }
+        });
+      });
+    }
+  }
+
+  function populateScanSelector() {
+    const isImg = state.scanMode === "image";
+    const items = isImg ? state.imageSamples : state.cSamples;
+    const sel = $("cscan-sample-select");
+    if (!sel) return;
+    sel.innerHTML = items.map((s, i) => `<option value="${i}">${escapeHtml(s.name)}</option>`).join("");
+    if (items.length) {
+      $("cscan-editor").value = isImg ? items[0].image_text : items[0].source_text;
+      runCSourceScan();
+    }
+  }
+
+  function setScanMode(mode) {
+    state.scanMode = mode === "image" ? "image" : "c";
+    const isImg = state.scanMode === "image";
+    if ($("btn-scan-mode-c")) $("btn-scan-mode-c").classList.toggle("is-active", !isImg);
+    if ($("btn-scan-mode-img")) $("btn-scan-mode-img").classList.toggle("is-active", isImg);
+    if ($("cscan-mode-label")) $("cscan-mode-label").textContent = isImg ? "6 QNXIMG Rules" : "12 QNXC Rules";
+    populateScanSelector();
+  }
+
   async function runCSourceScan() {
+    const isImg = state.scanMode === "image";
     const sourceText = $("cscan-editor").value;
     const sel = $("cscan-sample-select");
-    const sample = state.cSamples[Number(sel.value)];
-    const filename = (sample && sample.name) || "driver.c";
+    const items = isImg ? state.imageSamples : state.cSamples;
+    const sample = items[Number(sel.value)];
+    const filename = (sample && sample.name) || (isImg ? "system_files.custom" : "driver.c");
     if (!sourceText.trim()) return;
+
+    if (state.staticDemo) {
+      if (sample && sample.report) {
+        applyScanResult(sample.report, sample.sarif, filename, isImg);
+      } else {
+        showToast("Select a bundled sample in Static Demo mode, or run `qnx-ham serve` locally for custom scans");
+      }
+      return;
+    }
+
     try {
-      const res = await fetch("/api/scan-c", {
+      const endpoint = isImg ? "/api/check-image" : "/api/scan-c";
+      const payload = isImg
+        ? { image_text: sourceText, filename }
+        : { source_text: sourceText, filename };
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source_text: sourceText, filename }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json();
         $("cscan-verdict").className = "audit-verdict is-fail";
-        $("cscan-verdict").textContent = err.detail || "C scan failed";
+        $("cscan-verdict").textContent = err.detail || "Static scan failed";
         return;
       }
       const data = await res.json();
-      const rep = data.report;
-      state.lastCScanSarif = data.sarif || null;
-      state.lastCScanFilename = filename;
-      updateTabBadge("badge-cscan", rep.error_count, rep.passed);
-      if ($("btn-download-sarif")) {
-        $("btn-download-sarif").disabled = !state.lastCScanSarif;
-      }
-      $("cscan-verdict").className = `audit-verdict ${rep.passed ? "is-pass" : "is-fail"}`;
-      $("cscan-verdict").textContent = rep.passed
-        ? `PASS: ${rep.target} (0 errors, ${rep.warning_count} warnings)`
-        : `FAIL: ${rep.error_count} QNX 8.0 bug(s), ${rep.warning_count} warning(s)`;
-
-      if (!rep.findings.length) {
-        $("cscan-findings").innerHTML =
-          '<div class="finding-item"><div class="finding-title txt-ok">All 12 QNX 8.0 C/C++ HAM &amp; ResMgr rules passed.</div></div>';
-      } else {
-        $("cscan-findings").innerHTML = rep.findings
-          .map(
-            (f) => `
-          <div class="finding-item finding-clickable" data-line="${num(f.line, 0)}">
-            <div class="finding-title">
-              <span class="state-pill ${f.severity === "ERROR" ? "state-fault" : "state-warn"}">${escapeHtml(f.rule_id)}</span>
-              <span>L${num(f.line, 0)}: ${escapeHtml(f.title)}</span>
-            </div>
-            ${f.snippet ? `<div class="finding-meta mono">${escapeHtml(f.snippet)}</div>` : ""}
-            <div class="finding-fix">Fix: ${escapeHtml(f.suggested_fix)}</div>
-          </div>
-        `
-          )
-          .join("");
-        $("cscan-findings").querySelectorAll(".finding-item").forEach((el) => {
-          el.addEventListener("click", () => {
-            const ln = Number(el.dataset.line || 0);
-            if (ln > 0) {
-              $("cscan-findings").querySelectorAll(".finding-item").forEach((x) => x.classList.remove("is-highlighted"));
-              el.classList.add("is-highlighted");
-              selectTextareaLine($("cscan-editor"), ln);
-            }
-          });
-        });
-      }
+      applyScanResult(data.report, data.sarif, filename, isImg);
     } catch (err) {
-      showToast(`C scan error: ${err.message}`);
+      showToast(`Static scan error: ${err.message}`);
     }
   }
 
@@ -1678,12 +1837,92 @@
         .join("");
     }
 
+    // Render live 2-RM ADAS Fault Isolation Proof Card (multi_rm_proof.json)
+    const isoCard = $("multi-rm-proof-card");
+    const mrm = evidence.multi_rm_proof;
+    if (isoCard && mrm && mrm.radar_sensor_rm && mrm.brake_actuator_rm) {
+      const r = mrm.radar_sensor_rm;
+      const b = mrm.brake_actuator_rm;
+      const rCli = r.client_after || {};
+      const bCli = b.client_after || {};
+      isoCard.innerHTML = `
+        <div class="iso-head">
+          <span>2-RM ADAS Fault Isolation Proof (Live QEMU)</span>
+          <span class="state-pill state-ok">PASS</span>
+        </div>
+        <div class="iso-grid mono">
+          <div class="iso-col">
+            <div class="iso-name txt-warn">radar_sensor_rm (Healed)</div>
+            <div class="iso-stat">PID ${num(r.pid_before)} -&gt; ${num(r.pid_after)}</div>
+            <div class="iso-stat">FD ${num(rCli.orig_fd, 3)}-&gt;${num(rCli.cur_fd, 3)} | Reopen ${num(rCli.reopen_count)}</div>
+          </div>
+          <div class="iso-col">
+            <div class="iso-name txt-ok">brake_actuator_rm (Safe)</div>
+            <div class="iso-stat">PID ${num(b.pid_before)} == ${num(b.pid_after)}</div>
+            <div class="iso-stat">Reopen ${num(bCli.reopen_count)} | ${num(bCli.ok_frames)} frames</div>
+          </div>
+        </div>
+      `;
+      isoCard.classList.remove("hidden");
+    }
+
     $("manifest-box").textContent = formatManifestCompact(evidence.sha256_manifest);
     $("ham-log-box").textContent = evidence.ham_log || "No /tmp/ham.log excerpt recorded yet.";
     if (evidence.ham_tree) {
       $("ham-tree-box").textContent = formatHamTreeText(evidence.ham_tree);
       renderHamEntityControls(evidence.ham_tree);
     }
+  }
+
+  async function runTourStep(stepNum) {
+    state.tourDone.add(stepNum);
+    document.querySelectorAll(".tour-pill").forEach((el) => {
+      const n = Number(el.dataset.tourStep);
+      el.classList.toggle("is-current", n === stepNum);
+      el.classList.toggle("is-done", state.tourDone.has(n) && n !== stepNum);
+    });
+
+    if (stepNum === 1) {
+      activateTab("timeline", false);
+      setTimelineSubView("events");
+      await handleFaultButton("kill_ham_guardian");
+      showToast("Step 1/4: HAM killed via SIGKILL -> Guardian promoted & respawned mirror");
+    } else if (stepNum === 2) {
+      activateTab("timeline", false);
+      setTimelineSubView("events");
+      await handleFaultButton("crash_loop_escalation");
+      showToast("Step 2/4: Sliding-window budget exhausted -> SAFE_FALLBACK hold active");
+    } else if (stepNum === 3) {
+      const sel = $("topo-select");
+      const badIdx = state.topologies.findIndex((t) => t.name === "degraded-spof-bad.yaml");
+      if (badIdx >= 0 && sel) {
+        sel.value = String(badIdx);
+        $("yaml-editor").value = state.topologies[badIdx].yaml_text;
+      }
+      activateTab("auditor", false);
+      await runAuditAndCodegen();
+      focusAuditNode("ham.guardian", "guardian");
+      showToast("Step 3/4: 9 SPOF errors caught -> click Apply Repair Patch to auto-heal");
+    } else if (stepNum === 4) {
+      const sel = $("topo-select");
+      const adasIdx = state.topologies.findIndex((t) => t.name === "adas-multi-rm-ha.yaml");
+      if (adasIdx >= 0 && sel) {
+        sel.value = String(adasIdx);
+        $("yaml-editor").value = state.topologies[adasIdx].yaml_text;
+        await runAuditAndCodegen();
+      }
+      activateTab("cscan", false, true);
+      setCanvasView("spec");
+      setScanMode("c");
+      showToast("Step 4/4: 12-rule C/C++ scanner + switch to IFS / mkqnximage & export SARIF");
+    }
+  }
+
+  function toggleShortcutsDialog() {
+    const dlg = $("shortcuts-dialog");
+    if (!dlg || typeof dlg.showModal !== "function") return;
+    if (dlg.open) dlg.close();
+    else dlg.showModal();
   }
 
   function activateTab(tabName, isKeyboard = false, keepCanvas = false) {
@@ -1779,8 +2018,59 @@
       } else if (["1", "2", "3", "4", "5"].includes(ev.key)) {
         const names = ["timeline", "auditor", "cscan", "scaffold", "proof"];
         activateTab(names[Number(ev.key) - 1], true);
+      } else if (ev.key === "?") {
+        ev.preventDefault();
+        toggleShortcutsDialog();
       }
     });
+
+    // Wire native dialogs & 4-step walkthrough strip
+    if ($("btn-shortcuts")) {
+      $("btn-shortcuts").addEventListener("click", toggleShortcutsDialog);
+    }
+    if ($("btn-close-shortcuts")) {
+      $("btn-close-shortcuts").addEventListener("click", () => {
+        const dlg = $("shortcuts-dialog");
+        if (dlg && dlg.open) dlg.close();
+      });
+    }
+    if ($("shortcuts-dialog")) {
+      $("shortcuts-dialog").addEventListener("click", (ev) => {
+        if (ev.target === $("shortcuts-dialog")) $("shortcuts-dialog").close();
+      });
+    }
+    document.querySelectorAll(".tour-pill").forEach((btn) => {
+      btn.addEventListener("click", () => runTourStep(Number(btn.dataset.tourStep)));
+    });
+    if ($("btn-close-tour")) {
+      $("btn-close-tour").addEventListener("click", () => {
+        $("tour-strip").classList.add("hidden");
+      });
+    }
+
+    // Wire static-demo local Blob exports for Report & JUnit
+    if (state.staticDemo) {
+      if ($("btn-export-report")) {
+        $("btn-export-report").addEventListener("click", (ev) => {
+          ev.preventDefault();
+          const md = state.evidence && state.evidence.report_md;
+          if (md) {
+            downloadBlobText("qnx-ham-verification-report.md", md, "text/markdown; charset=utf-8");
+            showToast("Downloaded QNX 8.0 verification report (.md)");
+          }
+        });
+      }
+      if ($("btn-export-junit")) {
+        $("btn-export-junit").addEventListener("click", (ev) => {
+          ev.preventDefault();
+          const xml = state.evidence && state.evidence.junit_xml;
+          if (xml) {
+            downloadBlobText("qnx-ham-proof-junit.xml", xml, "application/xml; charset=utf-8");
+            showToast("Downloaded CI-ready JUnit XML proof report");
+          }
+        });
+      }
+    }
 
     wireEntityCrossHighlight();
 
@@ -1848,8 +2138,8 @@
       if (!state.lastRepairedYaml) return;
       $("yaml-editor").value = state.lastRepairedYaml;
       setCanvasView("spec");
-      await runAuditAndCodegen();
-      showToast("Applied automated SPOF repair patch");
+      await runAuditAndCodegen(true);
+      showToast("Applied automated SPOF repair patch - all 12 rules PASS");
     });
 
     $("btn-synthesize").addEventListener("click", async () => {
@@ -1859,6 +2149,25 @@
       btn.classList.add("is-loading");
       btn.textContent = "Working";
       try {
+        if (state.staticDemo) {
+          const lower = prompt.toLowerCase();
+          const presets = (state.staticBundle && state.staticBundle.synth_presets) || {};
+          const key = lower.includes("med") || lower.includes("pump")
+            ? "medical"
+            : lower.includes("adas") || lower.includes("brake") || lower.includes("radar")
+            ? "adas"
+            : lower.includes("robot") || lower.includes("arm")
+            ? "robotics"
+            : "uav";
+          const preset = presets[key] || presets.uav;
+          if (preset) {
+            $("yaml-editor").value = preset.yaml;
+            setCanvasView("spec");
+            applyAuditAndScaffoldData(preset.report, preset.spec, preset.files, true);
+            showToast(preset.summary);
+          }
+          return;
+        }
         const res = await postJsonWithAuth("/api/synthesize", { prompt });
         const data = await res.json();
         if (!res.ok) {
@@ -1867,7 +2176,7 @@
         }
         $("yaml-editor").value = data.yaml;
         setCanvasView("spec");
-        await runAuditAndCodegen();
+        await runAuditAndCodegen(true);
         showToast(data.summary);
       } catch (err) {
         showToast(`Synthesize error: ${err.message}`);
@@ -1878,28 +2187,26 @@
       }
     });
 
-    // Wire C scanner & SARIF 2.1.0 download
+    // Wire C / IFS dual-mode scanner & SARIF 2.1.0 download
+    if ($("btn-scan-mode-c")) {
+      $("btn-scan-mode-c").addEventListener("click", () => setScanMode("c"));
+    }
+    if ($("btn-scan-mode-img")) {
+      $("btn-scan-mode-img").addEventListener("click", () => setScanMode("image"));
+    }
     $("btn-run-cscan").addEventListener("click", runCSourceScan);
     $("btn-download-sarif").addEventListener("click", () => {
       if (!state.lastCScanSarif) return;
       const base = (state.lastCScanFilename || "qnx-scan").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "") || "qnx-scan";
-      const blob = new Blob([JSON.stringify(state.lastCScanSarif, null, 2) + "\n"], {
-        type: "application/sarif+json",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${base}.sarif`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlobText(`${base}.sarif`, JSON.stringify(state.lastCScanSarif, null, 2) + "\n", "application/sarif+json");
       showToast(`Downloaded SARIF 2.1.0 report (${base}.sarif)`);
     });
     $("cscan-sample-select").addEventListener("change", () => {
-      const item = state.cSamples[Number($("cscan-sample-select").value)];
+      const isImg = state.scanMode === "image";
+      const items = isImg ? state.imageSamples : state.cSamples;
+      const item = items[Number($("cscan-sample-select").value)];
       if (item) {
-        $("cscan-editor").value = item.source_text;
+        $("cscan-editor").value = isImg ? item.image_text : item.source_text;
         runCSourceScan();
       }
     });
@@ -1925,16 +2232,41 @@
       }
     });
 
-    // Load topologies, C samples & recorded QNX 8.0 evidence
-    const [topoRes, cRes, evRes] = await Promise.all([
-      fetch("/api/topologies"),
-      fetch("/api/examples/c"),
-      fetch("/api/evidence"),
-    ]);
+    // Load topologies, C & IFS samples, and recorded QNX 8.0 evidence (Live API or Zero-Backend Static Demo)
+    if (state.staticDemo) {
+      const bundleRes = await fetch("./demo-data.json");
+      if (bundleRes.ok) {
+        state.staticBundle = await bundleRes.json();
+        state.topologies = state.staticBundle.topologies || [];
+        state.cSamples = state.staticBundle.c_samples || [];
+        state.imageSamples = state.staticBundle.image_samples || [];
+        state.evidence = state.staticBundle.evidence || null;
+      }
+    } else {
+      const [topoRes, cRes, imgRes, evRes] = await Promise.all([
+        fetch("/api/topologies"),
+        fetch("/api/examples/c"),
+        fetch("/api/examples/images"),
+        fetch("/api/evidence"),
+      ]);
+      if (topoRes.ok) {
+        const tdata = await topoRes.json();
+        state.topologies = tdata.topologies || [];
+      }
+      if (cRes.ok) {
+        const cdata = await cRes.json();
+        state.cSamples = cdata.samples || [];
+      }
+      if (imgRes.ok) {
+        const idata = await imgRes.json();
+        state.imageSamples = idata.samples || [];
+      }
+      if (evRes.ok) {
+        state.evidence = await evRes.json();
+      }
+    }
 
-    if (topoRes.ok) {
-      const tdata = await topoRes.json();
-      state.topologies = tdata.topologies || [];
+    if (state.topologies.length) {
       const sel = $("topo-select");
       sel.innerHTML = state.topologies
         .map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`)
@@ -1947,29 +2279,15 @@
           await runAuditAndCodegen();
         }
       });
-      if (state.topologies.length) {
-        const defaultIdx = Math.max(0, state.topologies.findIndex((t) => t.name === "telemetry-ha.yaml"));
-        sel.value = String(defaultIdx);
-        $("yaml-editor").value = state.topologies[defaultIdx].yaml_text;
-        await runAuditAndCodegen();
-      }
+      const defaultIdx = Math.max(0, state.topologies.findIndex((t) => t.name === "telemetry-ha.yaml"));
+      sel.value = String(defaultIdx);
+      $("yaml-editor").value = state.topologies[defaultIdx].yaml_text;
+      await runAuditAndCodegen();
     }
 
-    if (cRes.ok) {
-      const cdata = await cRes.json();
-      state.cSamples = cdata.samples || [];
-      const csel = $("cscan-sample-select");
-      csel.innerHTML = state.cSamples
-        .map((s, i) => `<option value="${i}">${escapeHtml(s.name)}</option>`)
-        .join("");
-      if (state.cSamples.length) {
-        $("cscan-editor").value = state.cSamples[0].source_text;
-        await runCSourceScan();
-      }
-    }
+    populateScanSelector();
 
-    if (evRes.ok) {
-      state.evidence = await evRes.json();
+    if (state.evidence) {
       state.timeline = state.evidence.timeline || [];
       renderProofMatrix(state.evidence);
       if (state.timeline.length) {

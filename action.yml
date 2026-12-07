@@ -1,0 +1,88 @@
+name: "QNX-HAM Studio Static Guard"
+description: "Audit QNX OS 8.0 ha-topology.yaml specs (HAM001-HAM012), scan QNX C/C++ drivers (QNXC001-QNXC012), and validate mkqnximage/IFS files (QNXIMG001-QNXIMG006) with SARIF 2.1.0 & JUnit XML outputs (zero QNX SDP required)."
+author: "Xuliu Tang"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  topology:
+    description: "Optional path to ha-topology.yaml to audit against HAM001-HAM012."
+    required: false
+    default: ""
+  c-path:
+    description: "Optional path to a QNX C/C++ file or directory to scan against QNXC001-QNXC012."
+    required: false
+    default: ""
+  image-file:
+    description: "Optional path to a mkqnximage system_files.custom or .build IFS file to check against QNXIMG001-QNXIMG006."
+    required: false
+    default: ""
+  strict:
+    description: "Fail CI on warnings as well as errors (true/false)."
+    required: false
+    default: "false"
+  sarif-dir:
+    description: "Directory where SARIF 2.1.0 and JUnit XML reports are written."
+    required: false
+    default: "qnx-ham-reports"
+  python-version:
+    description: "Python version for installing qnx-ham-studio."
+    required: false
+    default: "3.11"
+
+outputs:
+  sarif-dir:
+    description: "Directory containing generated SARIF 2.1.0 and JUnit XML artifacts."
+    value: ${{ inputs.sarif-dir }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install QNX-HAM Studio CLI
+      shell: bash
+      run: pip install --no-cache-dir "${{ github.action_path }}/host"
+
+    - name: Run QNX OS 8.0 Static Guards
+      shell: bash
+      env:
+        IN_TOPOLOGY: ${{ inputs.topology }}
+        IN_CPATH: ${{ inputs.c-path }}
+        IN_IMAGE: ${{ inputs.image-file }}
+        IN_STRICT: ${{ inputs.strict }}
+        OUT_DIR: ${{ inputs.sarif-dir }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$OUT_DIR"
+        STRICT_FLAG=""
+        if [ "$IN_STRICT" = "true" ]; then
+          STRICT_FLAG="--strict"
+        fi
+        RAN=0
+        if [ -n "$IN_TOPOLOGY" ]; then
+          qnx-ham audit "$IN_TOPOLOGY" $STRICT_FLAG \
+            --sarif "$OUT_DIR/topology-audit.sarif" \
+            --junit "$OUT_DIR/topology-audit.xml"
+          RAN=1
+        fi
+        if [ -n "$IN_CPATH" ]; then
+          qnx-ham scan "$IN_CPATH" $STRICT_FLAG \
+            --sarif "$OUT_DIR/c-scan.sarif" \
+            --junit "$OUT_DIR/c-scan.xml"
+          RAN=1
+        fi
+        if [ -n "$IN_IMAGE" ]; then
+          qnx-ham check-image "$IN_IMAGE" $STRICT_FLAG \
+            --sarif "$OUT_DIR/image-check.sarif" \
+            --junit "$OUT_DIR/image-check.xml"
+          RAN=1
+        fi
+        if [ "$RAN" -eq 0 ]; then
+          echo "No inputs specified; provide at least one of topology, c-path, or image-file." >&2
+          exit 2
+        fi

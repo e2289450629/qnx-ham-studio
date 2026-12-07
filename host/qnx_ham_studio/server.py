@@ -425,6 +425,18 @@ def create_app(
                 samples.append({"name": label, "source_text": fpath.read_text(encoding="utf-8", errors="replace")})
         return {"samples": samples}
 
+    @app.get("/api/examples/images", tags=["Image Checker"], summary="List bundled QNX 8.0 mkqnximage / IFS samples")
+    def api_list_image_examples() -> dict[str, Any]:
+        samples: list[dict[str, str]] = []
+        candidates = [
+            ("examples/flawed_system_files.custom", root / "examples" / "flawed_system_files.custom"),
+            ("examples/valid_system_files.custom", root / "examples" / "valid_system_files.custom"),
+        ]
+        for label, fpath in candidates:
+            if fpath.is_file():
+                samples.append({"name": label, "image_text": fpath.read_text(encoding="utf-8", errors="replace")})
+        return {"samples": samples}
+
     @app.post("/api/scan-c", tags=["C Scanner"], summary="Static-scan real QNX C/C++ source for 12 HAM/ResMgr anti-patterns (+ SARIF 2.1.0)")
     def api_scan_c(req: ScanCRequest) -> dict[str, Any]:
         safe_name = _sanitize_display_filename(req.filename, "driver.c")

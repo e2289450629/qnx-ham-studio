@@ -1028,6 +1028,117 @@ button:disabled {
   }
 }
 
+/* Staggered Causal Healing Ring on Apply Repair Patch */
+.spec-heal-ring {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spec-node-healed .spec-heal-ring {
+  animation: node-ring-ping 560ms var(--ease-out) 1 both;
+}
+
+.spec-node-healed.heal-d0 .spec-heal-ring { animation-delay: 0ms; }
+.spec-node-healed.heal-d1 .spec-heal-ring { animation-delay: 75ms; }
+.spec-node-healed.heal-d2 .spec-heal-ring { animation-delay: 150ms; }
+.spec-node-healed.heal-d3 .spec-heal-ring { animation-delay: 225ms; }
+
+/* 4-Step Guided Judge Walkthrough Strip */
+.tour-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--bg-recessed);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.tour-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tour-steps {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.tour-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.tour-pill:active {
+  transform: scale(0.97);
+}
+
+.tour-pill.is-done {
+  border-color: var(--accent-teal-border);
+  color: var(--accent-teal);
+  background: rgba(24, 184, 154, 0.08);
+}
+
+.tour-pill.is-current {
+  border-color: var(--state-blue-border);
+  color: var(--ink-primary);
+  background: var(--state-blue-bg);
+}
+
+.tour-close {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+
+.kbd-help-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-recessed);
+  color: var(--ink-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms var(--ease-out), color 150ms var(--ease-out), background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.kbd-help-btn:active {
+  transform: scale(0.96);
+}
+
 .spec-node-clickable {
   cursor: pointer;
 }
@@ -1873,6 +1984,230 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* 2-RM ADAS Fault Isolation Proof Card */
+.isolation-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-recessed);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.iso-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.iso-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.iso-col {
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+.iso-col:first-child {
+  border-right: 1px solid var(--border-hairline);
+}
+
+.iso-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iso-stat {
+  font-size: 10px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+/* FD Hygiene Inline Comparison Strip (trackless inline visual bars) */
+.hygiene-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-recessed);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.hygiene-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.hygiene-name {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hygiene-meter {
+  display: flex;
+  align-items: center;
+  height: 5px;
+}
+
+.hygiene-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.hygiene-bar.bar-ok {
+  width: 29%;
+  background: var(--accent-teal);
+}
+
+.hygiene-bar.bar-fault {
+  width: 100%;
+  background: var(--state-crimson);
+}
+
+.hygiene-val {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Native <dialog> Modals (Keyboard Shortcuts & API Auth) */
+.studio-dialog {
+  width: min(440px, calc(100vw - 28px));
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--ink-primary);
+  box-shadow: 0 14px 36px rgba(5, 9, 14, 0.65);
+}
+
+.studio-dialog::backdrop {
+  background: rgba(6, 10, 15, 0.72);
+}
+
+.studio-dialog[open] {
+  animation: dialog-enter 180ms var(--ease-out);
+}
+
+@keyframes dialog-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.dialog-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.dialog-desc code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-primary);
+  background: var(--bg-recessed);
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+}
+
+.dialog-input {
+  width: 100%;
+  margin-top: 5px;
+}
+
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.shortcut-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.shortcut-row:last-child {
+  border-bottom: none;
+}
+
+.shortcut-row dt {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  text-align: right;
+}
+
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-recessed);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
 .proof-table-wrap {
   flex: 0 0 auto;
   border: 1px solid var(--border-subtle);
@@ -2084,6 +2419,19 @@ button:disabled {
   .proof-table tbody tr:hover {
     background: rgba(196, 218, 244, 0.03);
   }
+
+  .tour-pill:hover:not(.is-current) {
+    border-color: var(--border-strong);
+    color: var(--ink-primary);
+    background: var(--bg-elevated);
+  }
+
+  .tour-close:hover,
+  .kbd-help-btn:hover {
+    color: var(--ink-primary);
+    border-color: var(--border-strong);
+    background: var(--bg-elevated);
+  }
 }
 
 /* ==========================================================================
@@ -2260,6 +2608,22 @@ button:disabled {
   .checks-grid {
     grid-template-columns: 1fr;
   }
+  .iso-grid {
+    grid-template-columns: 1fr;
+  }
+  .iso-col:first-child {
+    border-right: none;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .hygiene-row {
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+  }
+  .tour-strip {
+    padding: 6px 10px;
+  }
+  .tour-label {
+    display: none;
+  }
 }
 
 /* ==========================================================================
@@ -2271,6 +2635,8 @@ button:disabled {
   .edge-flow-slow,
   .edge-flow-fast,
   .svg-node.is-pinging .node-pulse-ring,
+  .spec-node-healed .spec-heal-ring,
+  .studio-dialog[open],
   .tab-panel.is-active {
     animation: none !important;
   }

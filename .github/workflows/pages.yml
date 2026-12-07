@@ -1,0 +1,55 @@
+name: Deploy Interactive Workbench Demo (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "topologies/**"
+      - "examples/**"
+      - "evidence/**"
+      - "docs/demo/**"
+      - "host/qnx_ham_studio/static_demo.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install qnx-ham-studio and export zero-backend static demo
+        run: |
+          pip install --no-cache-dir "./host"
+          qnx-ham export-demo --out docs/demo
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static workbench artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/demo
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -267,28 +267,29 @@ Even on developer laptops or CI runners **without QNX SDP 8.0 installed**, you c
 
 ### 1. Static-Scan Real QNX C/C++ Source Code & Check IFS Images (SARIF 2.1.0 + JUnit)
 ```bash
+mkdir -p out
 qnx-ham scan target/src --strict
-qnx-ham scan examples/flawed_lidar_driver.c --sarif /tmp/lidar.sarif --junit /tmp/lidar.xml
+qnx-ham scan examples/flawed_lidar_driver.c --sarif out/lidar.sarif --junit out/lidar.xml
 qnx-ham check-image examples/valid_system_files.custom --strict
-qnx-ham check-image examples/flawed_system_files.custom
+qnx-ham check-image examples/flawed_system_files.custom --sarif out/image.sarif
 ```
-`target/src` passes with `0` errors; `examples/flawed_lidar_driver.c` exits `1` and flags 10 QNX 8.0 rules (`QNXC001`–`QNXC012`), including legacy QNX 7.1 `<ha/ha.h>` (`QNXC008`), sub-`HAMHBEATMIN` (`QNXC001`), dangling `_RESMGR_PTR` stack buffers (`QNXC009`), `ham_action_restart()` after `PROCMGR_AID_SPAWN` denial (`QNXC010`), Linux `/proc/<pid>/fd` paths (`QNXC011`), and `ChannelCreate(_NTO_CHF_PRIVATE)` blocking HAM pulses (`QNXC012`).
+`target/src` passes with `0` errors; `examples/flawed_lidar_driver.c` exits `1` and flags 10 QNX 8.0 rules (`QNXC001-QNXC012`), including legacy QNX 7.1 `<ha/ha.h>` (`QNXC008`), sub-`HAMHBEATMIN` (`QNXC001`), dangling `_RESMGR_PTR` stack buffers (`QNXC009`), `ham_action_restart()` after `PROCMGR_AID_SPAWN` denial (`QNXC010`), Linux `/proc/<pid>/fd` paths (`QNXC011`), and `ChannelCreate(_NTO_CHF_PRIVATE)` blocking HAM pulses (`QNXC012`).
 
 ### 2. Catch YAML SPOF Bugs and Generate Multi-Entity & Black-Box C11 Scaffolds
 ```bash
-qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/fixed.yaml --sarif /tmp/audit.sarif
-qnx-ham audit /tmp/fixed.yaml --strict
-qnx-ham generate topologies/adas-multi-rm-ha.yaml --out /tmp/adas-scaffold
-qnx-ham generate topologies/blackbox-external-ha.yaml --out /tmp/blackbox-scaffold
+qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired out/fixed.yaml --sarif out/audit.sarif
+qnx-ham audit out/fixed.yaml --strict
+qnx-ham generate topologies/adas-multi-rm-ha.yaml --out out/adas-scaffold
+qnx-ham generate topologies/blackbox-external-ha.yaml --out out/blackbox-scaffold
 ```
 Both generated scaffolds compile with `0` warnings via `qcc` for `x86_64` and `aarch64le`. In our live 2-RM ADAS proof (`evidence/qnx800-x86_64-qemu/multi_rm_proof.json`), `KILL_ENTITY radar_sensor_rm` healed `radar_sensor_rm` (`4976658 -> 5029906`) while `brake_actuator_rm` (`4976660 == 4976660`) and `brake_safety_monitor` (`reopen_count == 0`) stayed completely uninterrupted.
 
 ### 3. Reverse-Discover Live `/proc/ham` and Launch the Workbench
 ```bash
-qnx-ham inspect --qemu-host 127.0.0.1 --qemu-port 5555 --agent-token qnx-demo-token --export-yaml /tmp/discovered.yaml
+qnx-ham inspect --qemu-host 127.0.0.1 --qemu-port 5555 --agent-token qnx-demo-token --export-yaml out/discovered.yaml
 qnx-ham serve --mode replay --port 8080 --agent-token qnx-demo-token
 ```
-Open `http://127.0.0.1:8080` to step through the recorded 120-trial QNX OS 8.0 QEMU verification evidence, inspect `/tmp/ham.log` and `/proc/ham`, scan C source files, explore the dynamic YAML SPOF topology graph, or switch to **Live QEMU Target** mode.
+Open `http://127.0.0.1:8080` (or try the zero-install [online static replay](https://e2289450629.github.io/qnx-ham-studio/)) to step through the recorded 120-trial QNX OS 8.0 QEMU verification evidence, inspect `/tmp/ham.log` and `/proc/ham`, scan C source and IFS buildfiles, explore the dynamic YAML SPOF topology graph, or switch to **Live QEMU Target** mode.
 
 ![QNX-HAM Studio Avionics Telemetry Console showing HAM Guardian promotion, Native Pulses, and 120-trial functional proof](workbench-guardian-promotion.png)
 
@@ -301,7 +302,7 @@ You have built, crashed, scanned, and verified a self-healing QNX OS 8.0 microke
 
 * Installed `com.qnx.qnx800.target.os_services.ham` and configured HAM + Guardian mirroring in QEMU.
 * Used native QNX 8.0 `libham` conditions (`CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_condition_state`, `ham_condition_raise`, `CONDABNORMALDEATH`), actions (`ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_action_waitfor`), `ChannelCreate`/`MsgReceivePulse` event-driven wakeup, `/proc/ham` introspection, and microkernel inspection (`DCMD_PROC_INFO`, `ConnectServerInfo`).
-* Kept clients alive with zero crashes, stateful config recovery callbacks, and constant file descriptor counts via thread-safe `qnx_ha_client.h` (`open()` + `dup2()` — see [docs/QNX_HA_CLIENT.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/QNX_HA_CLIENT.md)).
+* Kept clients alive with zero crashes, stateful config recovery callbacks, and constant file descriptor counts via thread-safe `qnx_ha_client.h` (`open()` + `dup2()`, see [docs/QNX_HA_CLIENT.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/QNX_HA_CLIENT.md)).
 * Automated 12-rule C/C++ scanning (`qnx-ham scan`), 6-rule IFS image checking (`qnx-ham check-image`), 12-rule YAML SPOF auditing (`qnx-ham audit`), SARIF 2.1.0 + JUnit XML exports, and multi-entity + black-box C11 scaffolding (`qnx-ham generate`).
 
 ### Further reading
