@@ -62,105 +62,147 @@
   </script>
 </head>
 <body>
+  <a class="skip-link" href="#workspace-main">Skip to workbench</a>
+
   <div class="workbench">
     <!-- Top Command Bar (48px, single line) -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
-          <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="21" height="21" rx="4" fill="#121821" stroke="#3B4D66" stroke-width="1.2" />
-            <path d="M12 4.5L18 7v4.8c0 3.7-2.6 6-6 7.2-3.4-1.2-6-3.5-6-7.2V7z" fill="#141C27" stroke="#18B89A" stroke-width="1.4" stroke-linejoin="round" />
-            <path d="M7.5 11.8h2.2l1.2-2.6 1.6 5.2 1.1-3.1 1 .5h2" fill="none" stroke="#18B89A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="16.6" cy="11.8" r="1.2" fill="#4DA3FF" />
+          <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1.25" y="1.25" width="21.5" height="21.5" rx="5" fill="#101722" stroke="#34465E" stroke-width="1.2" />
+            <path d="M12 4.3L18.2 6.9v4.9c0 3.8-2.7 6.1-6.2 7.4-3.5-1.3-6.2-3.6-6.2-7.4V6.9z" fill="#141F2D" stroke="#18B89A" stroke-width="1.4" stroke-linejoin="round" />
+            <path d="M7.4 11.9h2.2l1.2-2.7 1.6 5.3 1.1-3.1 1 .5h2.1" fill="none" stroke="#18B89A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="16.8" cy="11.9" r="1.25" fill="#4DA3FF" />
           </svg>
           <span class="brand-name">QNX-HAM Studio</span>
         </div>
-        <span class="target-tag" id="target-banner">QNX 8.0.0 x86_64 (QEMU)</span>
+        <span class="target-tag" id="target-banner-wrap">
+          <span class="status-led led-ok" id="target-led" aria-hidden="true"></span>
+          <span class="target-tag-text" id="target-banner">QNX 8.0.0 x86_64 (QEMU)</span>
+        </span>
       </div>
 
       <div class="topbar-center" role="group" aria-label="Execution mode">
-        <button type="button" class="seg-btn is-active" id="btn-mode-replay" data-mode="replay">Recorded QNX 8.0 Replay</button>
-        <button type="button" class="seg-btn" id="btn-mode-live" data-mode="live">Live QEMU Target</button>
+        <button type="button" class="seg-btn is-active" id="btn-mode-replay" data-mode="replay">
+          <span class="seg-dot seg-dot-replay" aria-hidden="true"></span>
+          <span>Recorded QNX 8.0 Replay</span>
+        </button>
+        <button type="button" class="seg-btn" id="btn-mode-live" data-mode="live">
+          <span class="seg-dot seg-dot-live" aria-hidden="true"></span>
+          <span>Live QEMU Target</span>
+        </button>
       </div>
 
       <div class="topbar-right">
         <label class="sr-only" for="topo-select">Topology file</label>
-        <select id="topo-select" class="select-ctrl" aria-label="Topology file"></select>
-        <a class="action-btn" href="/api/evidence/report.md" download>Export Report</a>
-        <a class="action-btn action-primary" href="/api/evidence/junit.xml" download>Download JUnit</a>
+        <select id="topo-select" class="select-ctrl select-topo" aria-label="Topology file"></select>
+        <a class="action-btn" href="/api/evidence/report.md" download>
+          <svg class="btn-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 2.5h5.5L13 6v7.5H4z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+            <path d="M9.5 2.5V6H13M6.2 9.5h4.6M6.2 11.7h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          </svg>
+          <span>Export Report</span>
+        </a>
+        <a class="action-btn action-primary" href="/api/evidence/junit.xml" download>
+          <svg class="btn-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 2.5v7.5m0 0L5.2 7.2M8 10l2.8-2.8M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Download JUnit</span>
+        </a>
       </div>
     </header>
 
     <!-- 3-Region Border-Divided Avionics Workbench -->
-    <main class="workspace">
+    <main class="workspace" id="workspace-main">
       <!-- Left Rail: Managed Entities & HAM Process Tree -->
       <aside class="rail" aria-label="Microkernel process tree">
         <div class="pane-head">
           <h2>Microkernel Entities</h2>
-          <span class="mono-meta" id="proc-ham-badge">/proc/ham OK</span>
+          <span class="head-chip mono" id="proc-ham-badge">/proc/ham OK</span>
         </div>
 
         <div class="entity-list" id="entity-list">
-          <div class="entity-row" data-entity="procnto">
+          <div class="entity-row entity-kernel" data-entity="procnto" tabindex="0">
             <div class="entity-top">
-              <span class="entity-name mono">procnto-smp-instr</span>
+              <span class="entity-id-group">
+                <span class="status-led led-ok" aria-hidden="true"></span>
+                <span class="entity-name mono">procnto-smp-instr</span>
+              </span>
               <span class="state-pill state-ok">KERNEL</span>
             </div>
-            <div class="entity-meta mono">PID 1 | Microkernel IPC &amp; Path Space</div>
+            <div class="entity-meta mono">PID 1 | Microkernel IPC &amp; Path</div>
           </div>
 
-          <div class="entity-row" data-entity="ham" id="row-ham">
-            <div class="entity-top">
-              <span class="entity-name mono">/system/bin/ham</span>
-              <span class="state-pill state-ok" id="pill-ham">ACTIVE</span>
+          <div class="entity-tree">
+            <div class="entity-row" data-entity="ham" id="row-ham" tabindex="0">
+              <div class="entity-top">
+                <span class="entity-id-group">
+                  <span class="status-led led-ok led-pulse" id="led-ham" aria-hidden="true"></span>
+                  <span class="entity-name mono">/system/bin/ham</span>
+                </span>
+                <span class="state-pill state-ok" id="pill-ham">ACTIVE</span>
+              </div>
+              <div class="entity-meta mono" id="meta-ham">PID - | 8T | /proc/ham</div>
             </div>
-            <div class="entity-meta mono" id="meta-ham">PID - | 8 threads | /proc/ham</div>
-          </div>
 
-          <div class="entity-row" data-entity="guardian" id="row-guardian">
-            <div class="entity-top">
-              <span class="entity-name mono">ham (guardian)</span>
-              <span class="state-pill state-guard" id="pill-guardian">MIRROR</span>
+            <div class="entity-row" data-entity="guardian" id="row-guardian" tabindex="0">
+              <div class="entity-top">
+                <span class="entity-id-group">
+                  <span class="status-led led-guard" id="led-guardian" aria-hidden="true"></span>
+                  <span class="entity-name mono">ham (guardian)</span>
+                </span>
+                <span class="state-pill state-guard" id="pill-guardian">MIRROR</span>
+              </div>
+              <div class="entity-meta mono" id="meta-guardian">PID - | GUARDATTACH</div>
             </div>
-            <div class="entity-meta mono" id="meta-guardian">PID - | DCMD_HAM_GUARDATTACH</div>
-          </div>
 
-          <div class="entity-row" data-entity="rm" id="row-rm">
-            <div class="entity-top">
-              <span class="entity-name mono">aegis_sensor_rm</span>
-              <span class="state-pill state-ok" id="pill-rm">PRIMARY</span>
+            <div class="entity-row" data-entity="rm" id="row-rm" tabindex="0">
+              <div class="entity-top">
+                <span class="entity-id-group">
+                  <span class="status-led led-ok led-pulse" id="led-rm" aria-hidden="true"></span>
+                  <span class="entity-name mono">aegis_sensor_rm</span>
+                </span>
+                <span class="state-pill state-ok" id="pill-rm">PRIMARY</span>
+              </div>
+              <div class="entity-meta mono" id="meta-rm">PID - | /dev/aegis/telemetry</div>
             </div>
-            <div class="entity-meta mono" id="meta-rm">PID - | /dev/aegis/telemetry</div>
-          </div>
 
-          <div class="entity-row" data-entity="fallback" id="row-fallback">
-            <div class="entity-top">
-              <span class="entity-name mono">aegis_fallback_ctl</span>
-              <span class="state-pill state-idle" id="pill-fallback">STANDBY</span>
+            <div class="entity-row" data-entity="fallback" id="row-fallback" tabindex="0">
+              <div class="entity-top">
+                <span class="entity-id-group">
+                  <span class="status-led led-idle" id="led-fallback" aria-hidden="true"></span>
+                  <span class="entity-name mono">aegis_fallback_ctl</span>
+                </span>
+                <span class="state-pill state-idle" id="pill-fallback">STANDBY</span>
+              </div>
+              <div class="entity-meta mono" id="meta-fallback">PID 0 | Zero-output hold</div>
             </div>
-            <div class="entity-meta mono" id="meta-fallback">PID 0 | Zero-output safe hold</div>
-          </div>
 
-          <div class="entity-row" data-entity="client" id="row-client">
-            <div class="entity-top">
-              <span class="entity-name mono">aegis_ctrl_client</span>
-              <span class="state-pill state-ok" id="pill-client">CONNECTED</span>
+            <div class="entity-row" data-entity="client" id="row-client" tabindex="0">
+              <div class="entity-top">
+                <span class="entity-id-group">
+                  <span class="status-led led-ok" id="led-client" aria-hidden="true"></span>
+                  <span class="entity-name mono">aegis_ctrl_client</span>
+                </span>
+                <span class="state-pill state-ok" id="pill-client">CONNECTED</span>
+              </div>
+              <div class="entity-meta mono" id="meta-client">PID - | FD 3-&gt;3 | R:0 P:0</div>
             </div>
-            <div class="entity-meta mono" id="meta-client">PID - | FD 3 -&gt; 3 | Reopens: 0</div>
           </div>
         </div>
 
-        <!-- Functional Proof Telemetry Footer (Section 4.6(i) compliant: counts only) -->
+        <!-- Functional Proof Annunciator Footer (Section 4.6(i) compliant: counts only) -->
         <section class="proof-strip" aria-label="Functional verification summary">
           <div class="proof-strip-head">
-            <span>QNX 8.0 Functional Proof</span>
-            <span class="mono-meta" id="proof-ratio-badge">60 / 60 PASS</span>
+            <span class="proof-strip-title">QNX 8.0 Functional Proof</span>
+            <span class="proof-ratio-pill mono" id="proof-ratio-badge">60 / 60 PASS</span>
           </div>
           <dl class="kv-grid mono">
-            <div><dt>Managed Passed</dt><dd id="kv-managed">60 / 60</dd></div>
-            <div><dt>Unguarded Failed</dt><dd id="kv-baseline" class="txt-fault">60 / 60</dd></div>
-            <div><dt>Client Crashes</dt><dd id="kv-crashes" class="txt-ok">0</dd></div>
-            <div><dt>Orphan FD Leaks</dt><dd id="kv-leaks" class="txt-ok">0</dd></div>
+            <div class="kv-cell"><dt>Managed Passed</dt><dd id="kv-managed" class="txt-ok">60 / 60</dd></div>
+            <div class="kv-cell"><dt>Unguarded Failed</dt><dd id="kv-baseline" class="txt-fault">60 / 60</dd></div>
+            <div class="kv-cell"><dt>Client Crashes</dt><dd id="kv-crashes" class="txt-ok">0</dd></div>
+            <div class="kv-cell"><dt>Orphan FD Leaks</dt><dd id="kv-leaks" class="txt-ok">0</dd></div>
           </dl>
           <p class="compliance-note">
             QDL v7 Section 4.6(i): functional recovery counts only, zero OS benchmarks.
@@ -170,7 +212,7 @@
 
       <!-- Center Workspace: Dynamic Microkernel Topology + Chaos Trigger Bar -->
       <section class="stage" aria-label="Microkernel topology and fault injection">
-        <div class="pane-head">
+        <div class="pane-head stage-pane-head">
           <div class="stage-head-left">
             <h1 class="stage-title" id="stage-title">Microkernel Topology</h1>
             <div class="view-switch" role="group" aria-label="Topology canvas view">
@@ -178,112 +220,163 @@
               <button type="button" class="mini-seg" id="btn-canvas-spec">YAML Graph</button>
             </div>
           </div>
-          <div class="stage-status mono" id="stage-banner">Healthy QNX 8.0 primary telemetry</div>
+          <div class="stage-status mono tone-ok" id="stage-banner">Healthy QNX 8.0 primary telemetry</div>
+        </div>
+
+        <!-- Integrated Avionics Telemetry HUD Ribbon -->
+        <div class="telemetry-hud mono" id="telemetry-hud" aria-label="Live microkernel telemetry strip">
+          <div class="hud-cell">
+            <span class="hud-k" id="hud-k-mode">MODE</span>
+            <span class="hud-v txt-ok" id="hud-mode">PRIMARY</span>
+          </div>
+          <div class="hud-cell">
+            <span class="hud-k" id="hud-k-fd">FD</span>
+            <span class="hud-v" id="hud-fd">3 -&gt; 3 (4)</span>
+          </div>
+          <div class="hud-cell">
+            <span class="hud-k" id="hud-k-pulses">PULSE</span>
+            <span class="hud-v" id="hud-pulses">0 NONE</span>
+          </div>
+          <div class="hud-cell">
+            <span class="hud-k" id="hud-k-cb">SYNC</span>
+            <span class="hud-v" id="hud-cb">0 CB | G250</span>
+          </div>
         </div>
 
         <div class="topology-wrap">
           <!-- Runtime Microkernel SVG (Live QEMU / Recorded Replay) -->
-          <svg id="topology-svg" viewBox="0 0 760 404" role="img" aria-label="QNX 8.0 HAM Guardian, Resource Manager, and HA Client topology schematic">
+          <svg id="topology-svg" viewBox="0 0 800 412" role="img" aria-label="QNX 8.0 HAM Guardian, Resource Manager, and HA Client topology schematic">
             <defs>
-              <pattern id="grid-dots" width="16" height="16" patternUnits="userSpaceOnUse">
-                <circle cx="1.5" cy="1.5" r="0.85" fill="#1E2939" />
+              <pattern id="grid-dots" width="18" height="18" patternUnits="userSpaceOnUse">
+                <circle cx="1.5" cy="1.5" r="0.85" fill="#1E2B3D" />
               </pattern>
               <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#18B89A" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#18B89A" />
               </marker>
               <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#4DA3FF" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#4DA3FF" />
               </marker>
               <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#E5A00D" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#E5A00D" />
               </marker>
               <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#E5484D" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#E5484D" />
               </marker>
               <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#465870" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#42536A" />
               </marker>
             </defs>
 
-            <!-- Structural QNX Microkernel Boundary -->
-            <rect x="18" y="14" width="724" height="376" rx="6" fill="#0F141C" stroke="#253041" stroke-width="1" />
-            <rect x="19" y="15" width="722" height="374" rx="5" fill="url(#grid-dots)" opacity="0.55" />
-            <text x="32" y="36" class="svg-zone-label">QNX OS 8.0 MICROKERNEL ISOLATION (procnto-smp-instr)</text>
-            <text x="728" y="36" text-anchor="end" class="svg-zone-pill" id="svg-hygiene-pill">FD 3 -&gt; 3 (4 open) | 0 Crashes | 0 Leaks</text>
+            <!-- Structural QNX Microkernel Boundary + Precision Reticle Corners -->
+            <rect x="14" y="10" width="772" height="392" rx="7" fill="#0B1017" stroke="#233042" stroke-width="1" />
+            <rect x="15" y="11" width="770" height="390" rx="6" fill="url(#grid-dots)" opacity="0.55" />
+            <path class="svg-reticle" d="M 14 26 L 14 14 L 26 14 M 774 14 L 786 14 L 786 26 M 14 386 L 14 398 L 26 398 M 774 398 L 786 398 L 786 386" fill="none" stroke="#3B4D66" stroke-width="1.4" />
+            <text x="30" y="33" class="svg-zone-label">QNX OS 8.0 MICROKERNEL ISOLATION (procnto-smp-instr)</text>
+            <text x="770" y="33" text-anchor="end" class="svg-zone-pill" id="svg-hygiene-pill">FD 3 -&gt; 3 (4 open) | 0 Crashes | 0 Leaks</text>
 
-            <!-- Directed Links -->
-            <line id="edge-ham-guard" x1="252" y1="106" x2="486" y2="106" stroke="#4DA3FF" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr-blue)" marker-start="url(#arr-blue)" />
-            <text x="369" y="95" text-anchor="middle" class="svg-edge-label">DCMD_HAM_GUARDATTACH / Death Pulse</text>
+            <!-- Directed Links (track + animated signal layer) -->
+            <!-- HAM <-> Guardian Mirror -->
+            <line class="svg-edge-track" x1="268" y1="98" x2="516" y2="98" stroke="#4DA3FF" stroke-width="1.4" />
+            <line id="edge-ham-guard" class="svg-edge edge-flow-slow" x1="268" y1="98" x2="516" y2="98" stroke="#4DA3FF" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#arr-blue)" marker-start="url(#arr-blue)" />
+            <rect x="292" y="75" width="200" height="17" rx="3" fill="#0B1017" stroke="#1F2C3D" stroke-width="0.8" />
+            <text x="392" y="87" text-anchor="middle" class="svg-edge-label">DCMD_HAM_GUARDATTACH / Pulse</text>
 
-            <line id="edge-ham-rm" x1="150" y1="148" x2="150" y2="218" stroke="#18B89A" stroke-width="1.8" marker-end="url(#arr-teal)" />
-            <text x="140" y="178" text-anchor="end" class="svg-edge-label">ham_heartbeat()</text>
-            <text x="140" y="192" text-anchor="end" class="svg-edge-label">CONDDEATH</text>
+            <!-- HAM -> Primary RM (Heartbeat + CONDDEATH) -->
+            <line class="svg-edge-track" x1="152" y1="146" x2="152" y2="220" stroke="#18B89A" stroke-width="1.4" />
+            <line id="edge-ham-rm" class="svg-edge edge-flow-slow" x1="152" y1="146" x2="152" y2="220" stroke="#18B89A" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-teal)" />
+            <text x="142" y="179" text-anchor="end" class="svg-edge-label">ham_heartbeat()</text>
+            <text x="142" y="193" text-anchor="end" class="svg-edge-label svg-edge-dim">CONDDEATH</text>
 
-            <line id="edge-ham-fb" x1="252" y1="138" x2="368" y2="218" stroke="#465870" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arr-muted)" />
-            <text x="320" y="170" class="svg-edge-label">ham_action_execute()</text>
+            <!-- HAM -> Safe Fallback (Escalation Execute) -->
+            <path class="svg-edge-track" d="M 244 146 L 244 182 L 394 182 L 394 220" fill="none" stroke="#42536A" stroke-width="1.2" />
+            <path id="edge-ham-fb" class="svg-edge" d="M 244 146 L 244 182 L 394 182 L 394 220" fill="none" stroke="#42536A" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr-muted)" />
+            <rect x="252" y="172" width="132" height="17" rx="3" fill="#0B1017" stroke="#1F2C3D" stroke-width="0.8" />
+            <text x="318" y="184" text-anchor="middle" class="svg-edge-label">ham_action_execute()</text>
 
             <!-- Native QNX Microkernel Pulse Notification Arc (HAM -> Client ChannelCreate) -->
-            <path id="edge-ham-pulse" d="M 252 124 L 460 124 L 607 182 L 607 216" fill="none" stroke="#4DA3FF" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr-blue)" />
-            <rect x="448" y="156" width="152" height="17" rx="3" fill="#0F141C" />
-            <text x="524" y="168" text-anchor="middle" class="svg-edge-label" id="svg-pulse-edge">ham_action_notify_pulse()</text>
+            <path class="svg-edge-track" d="M 268 124 L 468 124 L 468 174 L 642 174 L 642 220" fill="none" stroke="#4DA3FF" stroke-width="1.2" />
+            <path id="edge-ham-pulse" class="svg-edge edge-flow-slow" d="M 268 124 L 468 124 L 468 174 L 642 174 L 642 220" fill="none" stroke="#4DA3FF" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arr-blue)" />
+            <rect x="478" y="164" width="154" height="17" rx="3" fill="#0B1017" stroke="#1F2C3D" stroke-width="0.8" />
+            <text x="555" y="176" text-anchor="middle" class="svg-edge-label" id="svg-pulse-edge">ham_action_notify_pulse()</text>
 
             <!-- Primary IPC orthogonal under-bus -->
-            <path id="edge-rm-client" d="M 153 326 L 153 360 L 607 360 L 607 328" fill="none" stroke="#18B89A" stroke-width="1.8" marker-end="url(#arr-teal)" />
-            <rect x="276" y="349" width="208" height="19" rx="3" fill="#0F141C" />
-            <text x="380" y="362" text-anchor="middle" class="svg-edge-label">devctl(/dev/aegis/telemetry) IPC</text>
+            <path class="svg-edge-track" d="M 154 334 L 154 370 L 642 370 L 642 336" fill="none" stroke="#18B89A" stroke-width="1.4" />
+            <path id="edge-rm-client" class="svg-edge edge-flow-active" d="M 154 334 L 154 370 L 642 370 L 642 336" fill="none" stroke="#18B89A" stroke-width="1.9" stroke-dasharray="7 5" marker-end="url(#arr-teal)" />
+            <rect x="292" y="359" width="216" height="19" rx="3" fill="#0B1017" stroke="#1F2C3D" stroke-width="0.8" />
+            <text x="400" y="372" text-anchor="middle" class="svg-edge-label">devctl(/dev/aegis/telemetry) IPC</text>
 
             <!-- Direct fallback failover bus -->
-            <line id="edge-fb-client" x1="466" y1="274" x2="496" y2="274" stroke="#465870" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-muted)" />
+            <line id="edge-fb-client" class="svg-edge" x1="488" y1="278" x2="520" y2="278" stroke="#42536A" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arr-muted)" />
 
             <!-- Node: HAM Daemon -->
-            <g class="svg-node" id="node-ham">
-              <rect x="44" y="62" width="208" height="86" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
-              <text x="58" y="86" class="svg-node-title">HAM Daemon (/proc/ham)</text>
-              <text x="58" y="107" class="svg-node-mono" id="svg-ham-pid">PID: -  |  Threads: 8</text>
-              <text x="58" y="127" class="svg-node-sub" id="svg-ham-sub">Smart watchdog + restart chain</text>
+            <g class="svg-node" id="node-ham" data-entity="ham">
+              <rect class="node-pulse-ring" x="38" y="54" width="230" height="92" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
+              <rect class="node-body" x="38" y="54" width="230" height="92" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
+              <path class="node-head-bar" d="M 39 61 Q 39 55 45 55 L 261 55 Q 267 55 267 61 L 267 81 L 39 81 Z" fill="#182231" />
+              <line x1="39" y1="81" x2="267" y2="81" stroke="#243144" stroke-width="1" />
+              <circle class="svg-node-led" id="svg-led-ham" cx="52" cy="68" r="3.4" fill="#18B89A" />
+              <text x="62" y="72" class="svg-node-title">HAM Daemon (/proc/ham)</text>
+              <text x="52" y="102" class="svg-node-mono" id="svg-ham-pid">PID: -  |  Threads: 8</text>
+              <text x="52" y="124" class="svg-node-sub" id="svg-ham-sub">Smart watchdog + restart chain</text>
             </g>
 
             <!-- Node: HAM Guardian Mirror -->
-            <g class="svg-node" id="node-guardian">
-              <rect x="488" y="62" width="228" height="86" rx="6" fill="#141C27" stroke="#4DA3FF" stroke-width="1.6" />
-              <text x="502" y="86" class="svg-node-title">HAM Guardian Mirror</text>
-              <text x="502" y="107" class="svg-node-mono" id="svg-guard-pid">PID: -  |  Threads: 1</text>
-              <text x="502" y="127" class="svg-node-sub" id="svg-guard-sub">Promotes to HAM on SIGKILL</text>
+            <g class="svg-node" id="node-guardian" data-entity="guardian">
+              <rect class="node-pulse-ring" x="518" y="54" width="244" height="92" rx="7" fill="none" stroke="#4DA3FF" stroke-width="2" />
+              <rect class="node-body" x="518" y="54" width="244" height="92" rx="7" fill="#131B26" stroke="#4DA3FF" stroke-width="1.6" />
+              <path class="node-head-bar" d="M 519 61 Q 519 55 525 55 L 755 55 Q 761 55 761 61 L 761 81 L 519 81 Z" fill="#172334" />
+              <line x1="519" y1="81" x2="761" y2="81" stroke="#243144" stroke-width="1" />
+              <circle class="svg-node-led" id="svg-led-guardian" cx="532" cy="68" r="3.4" fill="#4DA3FF" />
+              <text x="542" y="72" class="svg-node-title">HAM Guardian Mirror</text>
+              <text x="532" y="102" class="svg-node-mono svg-mono-guard" id="svg-guard-pid">PID: -  |  Threads: 1</text>
+              <text x="532" y="124" class="svg-node-sub" id="svg-guard-sub">Promotes to HAM on SIGKILL</text>
             </g>
 
             <!-- Node: Primary Resource Manager -->
-            <g class="svg-node" id="node-rm">
-              <rect x="44" y="220" width="218" height="106" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
-              <text x="58" y="244" class="svg-node-title">aegis_sensor_rm</text>
-              <text x="58" y="264" class="svg-node-mono" id="svg-rm-pid">PID: -  |  Active</text>
-              <text x="58" y="284" class="svg-node-mono svg-node-mono-sm" id="svg-rm-gain">/dev/aegis/telemetry (Gain 250)</text>
-              <text x="58" y="304" class="svg-node-sub" id="svg-rm-sub">resmgr_attach + ham_attach_self</text>
+            <g class="svg-node" id="node-rm" data-entity="rm">
+              <rect class="node-pulse-ring" x="38" y="222" width="232" height="112" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
+              <rect class="node-body" x="38" y="222" width="232" height="112" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
+              <path class="node-head-bar" d="M 39 229 Q 39 223 45 223 L 263 223 Q 269 223 269 229 L 269 249 L 39 249 Z" fill="#182231" />
+              <line x1="39" y1="249" x2="269" y2="249" stroke="#243144" stroke-width="1" />
+              <circle class="svg-node-led" id="svg-led-rm" cx="52" cy="236" r="3.4" fill="#18B89A" />
+              <text x="62" y="240" class="svg-node-title">aegis_sensor_rm</text>
+              <text x="52" y="270" class="svg-node-mono" id="svg-rm-pid">PID: -  |  Active</text>
+              <text x="52" y="291" class="svg-node-mono svg-node-mono-sm" id="svg-rm-gain">/dev/aegis/telemetry (Gain 250)</text>
+              <text x="52" y="313" class="svg-node-sub" id="svg-rm-sub">resmgr_attach + ham_attach_self</text>
             </g>
 
             <!-- Node: Safe Fallback Resource Manager -->
-            <g class="svg-node" id="node-fallback">
-              <rect x="292" y="220" width="174" height="106" rx="6" fill="#121720" stroke="#314056" stroke-width="1.4" />
-              <text x="304" y="244" class="svg-node-title">aegis_fallback_ctl</text>
-              <text x="304" y="264" class="svg-node-mono" id="svg-fb-pid">PID: 0 (standby)</text>
-              <text x="304" y="284" class="svg-node-mono">mode: SAFE_FALLBACK</text>
-              <text x="304" y="304" class="svg-node-sub">Zero-output containment</text>
+            <g class="svg-node" id="node-fallback" data-entity="fallback">
+              <rect class="node-pulse-ring" x="300" y="222" width="188" height="112" rx="7" fill="none" stroke="#E5A00D" stroke-width="2" />
+              <rect class="node-body" x="300" y="222" width="188" height="112" rx="7" fill="#111720" stroke="#314056" stroke-width="1.4" />
+              <path class="node-head-bar" d="M 301 229 Q 301 223 307 223 L 481 223 Q 487 223 487 229 L 487 249 L 301 249 Z" fill="#161E2A" />
+              <line x1="301" y1="249" x2="487" y2="249" stroke="#233042" stroke-width="1" />
+              <circle class="svg-node-led" id="svg-led-fallback" cx="314" cy="236" r="3.4" fill="#6C8098" />
+              <text x="324" y="240" class="svg-node-title">aegis_fallback_ctl</text>
+              <text x="314" y="270" class="svg-node-mono svg-mono-muted" id="svg-fb-pid">PID: 0 (standby)</text>
+              <text x="314" y="291" class="svg-node-mono svg-node-mono-sm svg-mono-muted" id="svg-fb-mode">mode: SAFE_FALLBACK</text>
+              <text x="314" y="313" class="svg-node-sub">Zero-output containment</text>
             </g>
 
             <!-- Node: HA Control Client -->
-            <g class="svg-node" id="node-client">
-              <rect x="498" y="220" width="218" height="106" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
-              <text x="512" y="244" class="svg-node-title">aegis_ctrl_client</text>
-              <text x="512" y="264" class="svg-node-mono" id="svg-cli-pid">PID: -  |  FD: 3 -&gt; 3</text>
-              <text x="512" y="284" class="svg-node-mono" id="svg-cli-reopen">Reopens: 0 | Pulses: 0</text>
-              <text x="512" y="304" class="svg-node-sub" id="svg-cli-sub">qnx_ha_client.h (dup2 + CB)</text>
+            <g class="svg-node" id="node-client" data-entity="client">
+              <rect class="node-pulse-ring" x="522" y="222" width="240" height="112" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
+              <rect class="node-body" x="522" y="222" width="240" height="112" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
+              <path class="node-head-bar" d="M 523 229 Q 523 223 529 223 L 755 223 Q 761 223 761 229 L 761 249 L 523 249 Z" fill="#182231" />
+              <line x1="523" y1="249" x2="761" y2="249" stroke="#243144" stroke-width="1" />
+              <circle class="svg-node-led" id="svg-led-client" cx="536" cy="236" r="3.4" fill="#18B89A" />
+              <text x="546" y="240" class="svg-node-title">aegis_ctrl_client</text>
+              <text x="536" y="270" class="svg-node-mono" id="svg-cli-pid">PID: -  |  FD: 3 -&gt; 3</text>
+              <text x="536" y="291" class="svg-node-mono" id="svg-cli-reopen">Reopens: 0 | Pulses: 0</text>
+              <text x="536" y="313" class="svg-node-sub" id="svg-cli-sub">qnx_ha_client.h (dup2 + CB)</text>
             </g>
           </svg>
 
           <!-- Dynamic Declarative YAML Architecture Graph (Renders ANY multi-RM YAML + clickable SPOF badges) -->
-          <svg id="spec-svg" class="hidden" viewBox="0 0 760 404" role="img" aria-label="Dynamic YAML HA topology and inline SPOF audit diagram"></svg>
+          <svg id="spec-svg" class="hidden" viewBox="0 0 800 412" role="img" aria-label="Dynamic YAML HA topology and inline SPOF audit diagram"></svg>
 
           <!-- Dynamic Live /proc/ham Multi-Entity Runtime Graph (Auto-renders any discovered entities in Live mode) -->
-          <svg id="live-multi-svg" class="hidden" viewBox="0 0 760 404" role="img" aria-label="Live /proc/ham discovered multi-entity QNX 8.0 topology"></svg>
+          <svg id="live-multi-svg" class="hidden" viewBox="0 0 800 412" role="img" aria-label="Live /proc/ham discovered multi-entity QNX 8.0 topology"></svg>
         </div>
 
         <!-- Fault Injection Control Strip -->
@@ -294,37 +387,70 @@
           </div>
           <div class="chaos-grid">
             <button type="button" class="fault-btn" data-fault="sigkill_resmgr">
-              <span class="fault-name">Kill RM (SIGKILL)</span>
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M9.2 2L4.5 8.6H8l-1.2 5.4 4.7-6.6H8L9.2 2z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Kill RM (SIGKILL)</span>
+              </span>
               <span class="fault-sub mono">CONDDEATH -&gt; restart</span>
             </button>
             <button type="button" class="fault-btn" data-fault="sigsegv_resmgr">
-              <span class="fault-name">Crash RM (SIGSEGV)</span>
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 2.2l5.8 10.6H2.2L8 2.2zM8 6.4v3M8 11.1v.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Crash RM (SIGSEGV)</span>
+              </span>
               <span class="fault-sub mono">devctl(TRIGGER_SEGV)</span>
             </button>
             <button type="button" class="fault-btn" data-fault="heartbeat_deadlock">
-              <span class="fault-name">Freeze Heartbeat</span>
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2 8h2.5l1.5-3.6L8 12l1.6-4h4.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Freeze Heartbeat</span>
+              </span>
               <span class="fault-sub mono">CONDHBEATMISSEDHIGH</span>
             </button>
-            <button type="button" class="fault-btn" data-fault="crash_loop_escalation">
-              <span class="fault-name">Crash-Loop Escalation</span>
+            <button type="button" class="fault-btn fault-warn" data-fault="crash_loop_escalation">
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M12.5 5.5A5 5 0 003.4 6M3.5 10.5A5 5 0 0012.6 10M12.5 2.5v3h-3M3.5 13.5v-3h3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Crash-Loop Escalation</span>
+              </span>
               <span class="fault-sub mono">ham_action_execute()</span>
             </button>
             <button type="button" class="fault-btn fault-critical" data-fault="kill_ham_guardian">
-              <span class="fault-name">Kill HAM Itself</span>
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 2l5 2.2v3.6c0 3-2.1 5-5 6.2-2.9-1.2-5-3.2-5-6.2V4.2L8 2zM6 6l4 4m0-4l-4 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Kill HAM Itself</span>
+              </span>
               <span class="fault-sub mono">Guardian becomes HAM</span>
             </button>
             <button type="button" class="fault-btn fault-reset" data-fault="reset">
-              <span class="fault-name">Reset Healthy View</span>
+              <span class="fault-top">
+                <svg class="fault-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3 8a5 5 0 109.2-2.7M12.5 2.5v3h-3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="fault-name">Reset Healthy View</span>
+              </span>
               <span class="fault-sub mono">Verify /proc hygiene</span>
             </button>
           </div>
 
-          <!-- Replay Scrubber -->
+          <!-- Interactive Replay Scrubber Bar -->
           <div class="replay-bar" id="replay-bar">
-            <button type="button" class="mini-btn" id="btn-prev">Prev</button>
-            <button type="button" class="mini-btn" id="btn-play">Autoplay</button>
-            <button type="button" class="mini-btn" id="btn-next">Next</button>
+            <div class="replay-controls">
+              <button type="button" class="mini-btn" id="btn-prev" title="Previous frame (Left Arrow)">Prev</button>
+              <button type="button" class="mini-btn mini-play" id="btn-play" title="Toggle autoplay (Space)">Autoplay</button>
+              <button type="button" class="mini-btn" id="btn-next" title="Next frame (Right Arrow)">Next</button>
+            </div>
             <span class="mono-meta replay-pos" id="replay-pos">Frame 1 / 1</span>
+            <div class="scrubber-track" id="replay-scrubber" role="group" aria-label="Captured QNX 8.0 recovery frame timeline"></div>
             <span class="replay-detail" id="replay-detail">Loading recorded QNX 8.0 session...</span>
           </div>
         </div>
@@ -332,21 +458,35 @@
 
       <!-- Right Inspector (5 Tabbed Engineering Panels) -->
       <aside class="inspector" aria-label="Engineering inspector">
-        <div class="tab-bar" role="tablist">
-          <button type="button" role="tab" aria-selected="true" class="tab-btn is-active" data-tab="timeline">Timeline</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="auditor">Auditor</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="cscan">C Scan</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="scaffold">C11</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="proof">Proof</button>
+        <div class="tab-bar" role="tablist" aria-label="Inspector views">
+          <button type="button" role="tab" aria-selected="true" tabindex="0" class="tab-btn is-active" data-tab="timeline">
+            <span>Timeline</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" tabindex="-1" class="tab-btn" data-tab="auditor">
+            <span>Auditor</span>
+            <span class="tab-badge hidden" id="badge-auditor"></span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" tabindex="-1" class="tab-btn" data-tab="cscan">
+            <span>C Scan</span>
+            <span class="tab-badge hidden" id="badge-cscan"></span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" tabindex="-1" class="tab-btn" data-tab="scaffold">
+            <span>C11</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" tabindex="-1" class="tab-btn" data-tab="proof">
+            <span>Proof</span>
+            <span class="tab-badge badge-ok" id="badge-proof">60</span>
+          </button>
         </div>
 
         <!-- Tab 1: Timeline, /tmp/ham.log & Live /proc/ham Introspection -->
         <div class="tab-panel is-active" id="tab-timeline" role="tabpanel">
           <div class="panel-toolbar">
-            <span class="mono-meta" id="timeline-view-label">QNX 8.0 Recovery Events</span>
-            <div class="btn-group">
-              <button type="button" class="mini-btn" id="btn-toggle-hamlog">/tmp/ham.log</button>
-              <button type="button" class="mini-btn" id="btn-toggle-hamtree">/proc/ham</button>
+            <span class="mono-meta" id="timeline-view-label">Recovery Events</span>
+            <div class="sub-switch" role="group" aria-label="Timeline sub-view">
+              <button type="button" class="sub-seg is-active" id="btn-toggle-events">Events</button>
+              <button type="button" class="sub-seg" id="btn-toggle-hamlog">/tmp/ham.log</button>
+              <button type="button" class="sub-seg" id="btn-toggle-hamtree">/proc/ham</button>
             </div>
           </div>
           <div class="event-stream" id="event-stream" aria-live="polite"></div>
@@ -381,7 +521,7 @@
           <textarea id="yaml-editor" class="yaml-editor mono" spellcheck="false"></textarea>
           <div class="audit-verdict" id="audit-verdict"></div>
           <div class="findings-list" id="findings-list"></div>
-          <pre class="code-box diff-box hidden" id="diff-box"></pre>
+          <div class="code-box diff-box hidden" id="diff-box" aria-label="Unified repair patch diff"></div>
         </div>
 
         <!-- Tab 3: Static QNX 8.0 C/C++ HAM Anti-Pattern Scanner -->
@@ -403,7 +543,7 @@
         <div class="tab-panel" id="tab-scaffold" role="tabpanel">
           <div class="panel-toolbar">
             <label class="sr-only" for="scaffold-file-select">Generated file</label>
-            <select id="scaffold-file-select" class="select-ctrl"></select>
+            <select id="scaffold-file-select" class="select-ctrl scaffold-select"></select>
             <button type="button" class="mini-btn" id="btn-copy-code">Copy Source</button>
           </div>
           <pre class="code-box full-code" id="scaffold-code"></pre>
@@ -413,7 +553,7 @@
         <div class="tab-panel" id="tab-proof" role="tabpanel">
           <div class="panel-toolbar">
             <span class="mono-meta" id="proof-meta">Real QNX 8.0 QEMU Capture</span>
-            <span class="mono-meta txt-ok" id="proof-sha-badge">SHA-256 Verified</span>
+            <span class="sha-pill mono txt-ok" id="proof-sha-badge">SHA-256 Verified</span>
           </div>
           <div class="proof-table-wrap">
             <table class="proof-table">
