@@ -102,9 +102,10 @@ See the complete production implementation in [`target/src/aegis_ctrl_client.c`]
 ### On a Linux CI Host (Zero QNX SDP Required)
 
 ```bash
-gcc -Wall -Wextra -Werror -O2 -pthread -Itarget/include target/tests/test_qnx_ha_client.c -o /tmp/test_qnx_ha_client
+gcc -std=c11 -Wall -Wextra -Werror -O2 -pthread -Itarget/include target/tests/test_qnx_ha_client.c -o /tmp/test_qnx_ha_client
 /tmp/test_qnx_ha_client
-# Output: {"test":"test_qnx_ha_client","passed":true,"reopens":21,"recovery_cbs":21,"orig_fd":3}
+# Output: {"test":"test_qnx_ha_client","passed":true,"reopens":24,"recovery_cbs":21,"orig_fd":3}
+# (21 successful recovery callbacks + 3 forced-callback-failure retry checks verifying uncalibrated I/O is blocked)
 ```
 
 ### Cross-Compiling for QNX OS 8.0 (`x86_64` or `aarch64le`)

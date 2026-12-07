@@ -46,7 +46,9 @@ runs:
 
     - name: Install QNX-HAM Studio CLI
       shell: bash
-      run: pip install --no-cache-dir "${{ github.action_path }}/host"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: pip install --no-cache-dir "$ACTION_PATH/host"
 
     - name: Run QNX OS 8.0 Static Guards
       shell: bash
@@ -57,32 +59,34 @@ runs:
         IN_STRICT: ${{ inputs.strict }}
         OUT_DIR: ${{ inputs.sarif-dir }}
       run: |
-        set -euo pipefail
+        set -uo pipefail
         mkdir -p "$OUT_DIR"
-        STRICT_FLAG=""
+        STRICT_ARGS=()
         if [ "$IN_STRICT" = "true" ]; then
-          STRICT_FLAG="--strict"
+          STRICT_ARGS+=(--strict)
         fi
         RAN=0
+        FAILED=0
         if [ -n "$IN_TOPOLOGY" ]; then
-          qnx-ham audit "$IN_TOPOLOGY" $STRICT_FLAG \
+          qnx-ham audit "$IN_TOPOLOGY" "${STRICT_ARGS[@]}" \
             --sarif "$OUT_DIR/topology-audit.sarif" \
-            --junit "$OUT_DIR/topology-audit.xml"
+            --junit "$OUT_DIR/topology-audit.xml" || FAILED=1
           RAN=1
         fi
         if [ -n "$IN_CPATH" ]; then
-          qnx-ham scan "$IN_CPATH" $STRICT_FLAG \
+          qnx-ham scan "$IN_CPATH" "${STRICT_ARGS[@]}" \
             --sarif "$OUT_DIR/c-scan.sarif" \
-            --junit "$OUT_DIR/c-scan.xml"
+            --junit "$OUT_DIR/c-scan.xml" || FAILED=1
           RAN=1
         fi
         if [ -n "$IN_IMAGE" ]; then
-          qnx-ham check-image "$IN_IMAGE" $STRICT_FLAG \
+          qnx-ham check-image "$IN_IMAGE" "${STRICT_ARGS[@]}" \
             --sarif "$OUT_DIR/image-check.sarif" \
-            --junit "$OUT_DIR/image-check.xml"
+            --junit "$OUT_DIR/image-check.xml" || FAILED=1
           RAN=1
         fi
         if [ "$RAN" -eq 0 ]; then
           echo "No inputs specified; provide at least one of topology, c-path, or image-file." >&2
           exit 2
         fi
+        exit "$FAILED"

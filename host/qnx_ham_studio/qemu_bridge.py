@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -19,9 +20,11 @@ def default_qemu_binary() -> str:
     found = shutil.which("qemu-system-x86_64")
     if found:
         return found
-    win_default = Path(r"C:\Program Files\qemu\qemu-system-x86_64.exe")
-    if win_default.exists():
-        return str(win_default)
+    pf = os.environ.get("ProgramFiles")
+    if pf:
+        win_default = Path(pf) / "qemu" / "qemu-system-x86_64.exe"
+        if win_default.exists():
+            return str(win_default)
     return "qemu-system-x86_64"
 
 
@@ -116,10 +119,11 @@ class QnxQemuSession:
         while time.time() < end:
             try:
                 chunk = self.serial_sock.recv(4096)
-                if chunk:
-                    text = chunk.decode("utf-8", errors="replace")
-                    out += text
-                    self.console_log.append(text)
+                if not chunk:
+                    break
+                text = chunk.decode("utf-8", errors="replace")
+                out += text
+                self.console_log.append(text)
             except socket.timeout:
                 pass
         return out
@@ -204,7 +208,7 @@ class QnxQemuSession:
             self.sh(
                 "/system/bin/aegis_ctrl_client -U -p /dev/aegis/telemetry -r 1 -b 100 -t 200 >/tmp/client.log 2>&1 & sleep 0.8"
             )
-        tok_env = f"QNX_HAM_AGENT_TOKEN={self.cfg.agent_token} " if self.cfg.agent_token else ""
+        tok_env = f"QNX_HAM_AGENT_TOKEN={shlex.quote(self.cfg.agent_token)} " if self.cfg.agent_token else ""
         self.sh(f"{tok_env}/system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 & sleep 0.8")
         return self.agent_cmd("STATUS")
 

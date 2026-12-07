@@ -10,7 +10,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="QNX-HAM Studio" />
   <meta property="og:title" content="QNX-HAM Studio - QNX OS 8.0 Microkernel High Availability Workbench" />
-  <meta property="og:description" content="Audit declarative ha-topology.yaml specs, scan QNX C/C++ drivers, introspect /proc/ham live, generate multi-entity C11 scaffolds, and verify 60-trial microkernel fault recovery in QEMU." />
+  <meta property="og:description" content="Audit declarative ha-topology.yaml specs, scan QNX C/C++ drivers &amp; IFS files, introspect /proc/ham, generate multi-entity C11 scaffolds, and verify 120-trial (60 baseline + 60 managed) + 2-RM recovery in QNX 8.0 QEMU." />
   <meta property="og:image" content="/og-preview.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="QNX-HAM Studio - QNX OS 8.0 High Availability Workbench" />
@@ -192,20 +192,20 @@
           </div>
         </div>
 
-        <!-- Functional Proof Annunciator Footer (Section 4.6(i) compliant: counts only) -->
+        <!-- Functional Proof Annunciator Footer (Section 4.6(i) compliant: counts only; populated from loaded evidence) -->
         <section class="proof-strip" aria-label="Functional verification summary">
           <div class="proof-strip-head">
             <span class="proof-strip-title">QNX 8.0 Functional Proof</span>
-            <span class="proof-ratio-pill mono" id="proof-ratio-badge">60 / 60 PASS</span>
+            <span class="proof-ratio-pill mono" id="proof-ratio-badge">Loading...</span>
           </div>
           <dl class="kv-grid mono">
-            <div class="kv-cell"><dt>Managed Passed</dt><dd id="kv-managed" class="txt-ok">60 / 60</dd></div>
-            <div class="kv-cell"><dt>Unguarded Failed</dt><dd id="kv-baseline" class="txt-fault">60 / 60</dd></div>
-            <div class="kv-cell"><dt>Client Crashes</dt><dd id="kv-crashes" class="txt-ok">0</dd></div>
-            <div class="kv-cell"><dt>Orphan FD Leaks</dt><dd id="kv-leaks" class="txt-ok">0</dd></div>
+            <div class="kv-cell"><dt>Managed Passed</dt><dd id="kv-managed" class="txt-muted">--</dd></div>
+            <div class="kv-cell"><dt>Unguarded Failed</dt><dd id="kv-baseline" class="txt-muted">--</dd></div>
+            <div class="kv-cell"><dt>Client Crashes</dt><dd id="kv-crashes" class="txt-muted">--</dd></div>
+            <div class="kv-cell"><dt>Orphan FD Leaks</dt><dd id="kv-leaks" class="txt-muted">--</dd></div>
           </dl>
           <p class="compliance-note">
-            QDL v7 Section 4.6(i): functional recovery counts only, zero OS benchmarks.
+            QDL v7 Section 4.6(i): application recovery counts only, zero OS benchmarks.
           </p>
         </section>
       </aside>
@@ -569,19 +569,19 @@
           <pre class="code-box full-code" id="scaffold-code"></pre>
         </div>
 
-        <!-- Tab 5: 60-Trial QNX 8.0 Proof Matrix & Hardening Checks -->
+        <!-- Tab 5: 120-Trial QNX 8.0 Proof Matrix & Hardening Checks -->
         <div class="tab-panel" id="tab-proof" role="tabpanel">
           <div class="panel-toolbar">
-            <span class="mono-meta" id="proof-meta">Real QNX 8.0 QEMU Capture</span>
-            <span class="sha-pill mono txt-ok" id="proof-sha-badge">SHA-256 Verified</span>
+            <span class="mono-meta" id="proof-meta">Loading QNX 8.0 evidence...</span>
+            <span class="sha-pill mono txt-muted" id="proof-sha-badge">SHA-256 Pending</span>
           </div>
           <div class="proof-table-wrap">
             <table class="proof-table">
               <thead>
                 <tr>
                   <th>Scenario</th>
-                  <th>Baseline</th>
-                  <th>Managed</th>
+                  <th>Base Fail</th>
+                  <th>Managed Pass</th>
                   <th>Crash</th>
                 </tr>
               </thead>

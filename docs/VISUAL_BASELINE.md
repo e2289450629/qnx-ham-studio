@@ -1,15 +1,15 @@
 # Visual Baseline: QNX-HAM Studio
 
 **Status:** APPROVED
-**Direction:** Avionics Telemetry Console (Direction 1)
-**Approved By:** User ("按推荐走", 2026-12-06)
+**Direction:** Avionics Telemetry Console
+**Updated:** 2026-12-07
 
-## 1. Design Read & Intensity Dials
-> Reading this as: an industrial high-availability engineering workbench and live chaos verification console for embedded QNX RTOS engineers and hackathon judges, with a calm, mission-critical telemetry language leaning toward avionics ground-station tooling and precision systems profilers.
+## 1. Design Intent & Calibration
+> Industrial high-availability engineering workbench and live chaos verification console for embedded QNX OS 8.0 engineers and technical reviewers, styled with a calm, mission-critical telemetry language drawn from avionics ground-station tooling and precision systems profilers.
 
-- **DESIGN_VARIANCE:** 4 / 10 (disciplined, structured engineering grid with clear primary focus on the microkernel topology canvas)
-- **MOTION_INTENSITY:** 4 / 10 (purposeful state-transition feedback under 260ms, zero decorative loops; strict `prefers-reduced-motion` fallback)
-- **VISUAL_DENSITY:** 7 / 10 (compact, high signal-to-noise workbench layout with crisp 1px hairlines and zero wasted whitespace)
+- **Layout discipline:** Structured 3-region engineering grid with primary focus on the microkernel topology canvas.
+- **Motion discipline:** Purposeful state-transition feedback under 260 ms, zero decorative loops, strict `prefers-reduced-motion` fallback.
+- **Information density:** Compact, high signal-to-noise workbench layout with crisp 1px hairlines and zero wasted whitespace.
 
 ## 2. Product, Users & Target Viewports
 - **Product:** QNX-HAM Studio Workbench (live QNX 8.0 QEMU control + zero-SDP offline recorded session replay, YAML SPOF auditor, C11 scaffold viewer, and proof-test report exporter).
@@ -19,11 +19,11 @@
 ## 3. Visual Keywords & Forbidden Directions
 - **Keywords:** Precision, deterministic, calm, high-contrast, telemetry-grade, auditable.
 - **Physical Scene Justification (Dark Mode):** Engineers inspect live serial logs, process trees, and fault-injection consoles in dimly lit hardware labs and multi-monitor workstations where fault transitions (healthy teal -> recovery amber -> injected fault crimson) must register instantaneously without glare.
-- **Strictly Forbidden (Anti-Slop Rules):**
+- **Visual Guardrails:**
   - No pure `#000000` or `#FFFFFF` surfaces.
-  - No purple/blue AI gradients, glassmorphism blur cards, glowing neon halos, or gradient headline text.
-  - No nested cards or uniform 3-column SaaS marketing metric blocks.
-  - No em dashes in UI copy, no marketing buzzwords ("streamline", "empower", "seamless"), and no invented numbers.
+  - No decorative gradients, glassmorphism blur cards, glowing neon halos, or gradient headline text.
+  - No nested cards or marketing-style metric blocks.
+  - No em dashes in UI copy, no vague marketing filler, and no fabricated numbers.
 
 ## 4. Color System (OKLCH-Tuned Cold Slate + Single Industrial Signal Accent)
 - **Surfaces (Cold Slate Neutrals, slight cyan-slate tint):**
@@ -51,8 +51,8 @@
 ## 6. Layout Philosophy & Component Grammar
 - **Workbench Shell:** Single-row `48px` top command bar (brand mark, Live QEMU vs. Recorded QNX 8.0 Replay mode switcher, active session badge, Export Report CTA) above a crisp 3-region workspace divided by `1px` borders (no floating card clutter):
   1. **Left Rail (`280px`):** Managed Entities & HAM State Tree (`procnto`, `ham + guardian`, `/dev/aegis/telemetry`, `aegis_ctrl_client`, `aegis_fallback_ctl`) with live PID, generation, and heartbeat indicator.
-  2. **Center Canvas (Flexible):** Interactive Microkernel Topology Diagram (clean geometric SVG nodes + directed IPC/HAM/Guardian paths) paired directly with the **Fault Injection Control Strip** (6 real fault buttons: Kill RM `SIGKILL`, Crash RM `SIGSEGV`, Freeze Heartbeat, Crash Loop Escalation, Kill HAM Itself, Run Full 60-Trial Proof Suite).
-  3. **Right Inspector (`380px` tabbed):** Structured tabs for (a) **Live Event Timeline** (monotonic sequence, HAM condition, `libha` reopen count), (b) **YAML SPOF Auditor & Fix Diff**, (c) **Generated C11 Code Preview**, and (d) **60-Trial Proof Matrix**.
+  2. **Center Canvas (Flexible):** Interactive Microkernel Topology Diagram (clean geometric SVG nodes + directed IPC/HAM/Guardian paths) paired directly with the **Fault Injection Control Strip** (6 actions: Kill RM `SIGKILL`, Crash RM `SIGSEGV`, Freeze Heartbeat, Crash-Loop Escalation, Kill HAM Itself, Reset Healthy View) and a collapsible 4-step tour bar.
+  3. **Right Inspector (`400px` tabbed):** Structured tabs for (a) **Timeline** (monotonic sequence, HAM condition, `qnx_ha_client.h` `dup2()` reopen count, `/tmp/ham.log`, live `/proc/ham`), (b) **Auditor** (12-rule YAML SPOF audit & unified repair diff), (c) **C Scan** (12-rule C/C++ driver & 6-rule `mkqnximage`/IFS static scan with SARIF export), (d) **C11** (generated multi-entity C11 scaffold viewer), and (e) **Proof** (120-trial contrast vs. managed matrix + 2-RM ADAS isolation card + SHA-256 manifest).
 - **Radii & Borders:** Consistent `6px` radius for panels/controls, `4px` for badges/inputs, crisp `1px` borders, zero drop-shadow clutter.
 - **Interaction States:** Explicit default, hover (+8% surface lightness), `:focus-visible` `2px` teal ring, `:active` `scale(0.98)`, disabled (`40%` opacity), loading spinner, error, and success confirmation for every button and tab.
 

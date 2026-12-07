@@ -123,7 +123,10 @@ def _send_live_agent_cmd(host: str, port: int, cmd: str, agent_token: str = "", 
         raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
         if not raw:
             raise RuntimeError("Empty response from QNX target agent.")
-        return json.loads(raw)
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise RuntimeError("Malformed non-object JSON response from QNX target agent.")
+        return parsed
 
 
 def _verify_api_token(request: Request, expected_token: str) -> None:
@@ -134,8 +137,24 @@ def _verify_api_token(request: Request, expected_token: str) -> None:
         auth = request.headers.get("authorization", "").strip()
         if auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()
-    if not supplied or not hmac.compare_digest(supplied, expected_token):
+    if not supplied or not hmac.compare_digest(supplied.encode("utf-8"), expected_token.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Valid X-API-Key or Authorization Bearer token required.")
+
+
+def _verify_origin_if_present(request: Request) -> None:
+    """Enforce MCP 2025-03-26 Streamable HTTP Origin validation (blocks cross-origin browser CSRF while allowing CLI)."""
+    origin = request.headers.get("origin", "").strip()
+    if not origin:
+        return
+    from urllib.parse import urlparse
+
+    parsed_origin = urlparse(origin)
+    parsed_req = urlparse(str(request.base_url))
+    allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+    if parsed_req.hostname:
+        allowed_hosts.add(parsed_req.hostname.lower())
+    if parsed_origin.scheme not in ("http", "https") or (parsed_origin.hostname or "").lower() not in allowed_hosts:
+        raise HTTPException(status_code=403, detail=f"Rejected untrusted cross-origin request from {origin!r}.")
 
 
 def create_app(
@@ -331,16 +350,20 @@ def create_app(
                 },
                 {
                     "id": "inspect_proof_evidence",
-                    "name": "QNX 8.0 60-Trial Proof & SHA-256 Evidence Inspector",
-                    "description": "Retrieves Section 4.6(i)-compliant functional verification results and SHA-256 integrity status.",
+                    "name": "QNX 8.0 120-Trial Proof & SHA-256 Evidence Inspector",
+                    "description": "Retrieves Section 4.6(i)-compliant functional verification results (60 baseline + 60 managed + 2-RM) and SHA-256 integrity status.",
                     "tags": ["qnx", "chaos-engineering", "verification", "junit", "sha256"],
-                    "examples": ["Verify 60-trial QNX 8.0 QEMU proof summary and SHA256SUMS.txt"],
+                    "examples": ["Verify 120-trial QNX 8.0 QEMU proof summary and SHA256SUMS.txt"],
                 },
             ],
         }
 
     @app.post("/mcp", tags=["Discovery"], summary="Model Context Protocol (MCP) Streamable HTTP JSON-RPC 2.0 endpoint")
     async def mcp_http_endpoint(request: Request) -> Response:
+        _verify_origin_if_present(request)
+        ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            raise HTTPException(status_code=415, detail="MCP Streamable HTTP endpoint requires Content-Type: application/json.")
         _verify_api_token(request, state["api_token"])
         try:
             payload = await request.json()
@@ -407,9 +430,13 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"Invalid YAML topology: {exc}") from exc
         if not spec.entities:
             raise HTTPException(status_code=400, detail="Invalid YAML topology: entities list must not be empty.")
+        try:
+            files = generate_all_scaffold_files(spec)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "topology": spec.metadata.name,
-            "files": generate_all_scaffold_files(spec),
+            "files": files,
         }
 
     @app.get("/api/examples/c", tags=["C Scanner"], summary="List bundled QNX 8.0 C11 samples for the static scanner")
@@ -468,7 +495,7 @@ def create_app(
             raise HTTPException(status_code=400, detail="Prompt must not be empty.")
         return synthesize_topology_from_prompt(req.prompt)
 
-    @app.get("/api/evidence", tags=["Evidence"], summary="Retrieve recorded QNX 8.0 60-trial proof evidence and SHA-256 manifest")
+    @app.get("/api/evidence", tags=["Evidence"], summary="Retrieve recorded QNX 8.0 120-trial proof evidence and SHA-256 manifest")
     def api_evidence() -> dict[str, Any]:
         summary = _load_json_safe(evidence_dir / "proof_summary.json", None)
         timeline = _load_json_safe(evidence_dir / "recorded_timeline.json", [])
@@ -522,6 +549,7 @@ def create_app(
 
     @app.get("/api/live/status", tags=["Live Target"], summary="Poll live QNX 8.0 QEMU target microkernel state")
     def api_live_status(request: Request) -> dict[str, Any]:
+        _verify_origin_if_present(request)
         _verify_api_token(request, state["api_token"])
         try:
             res = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"])
@@ -535,6 +563,7 @@ def create_app(
 
     @app.get("/api/live/ham-tree", tags=["Live Target"], summary="Introspect live QNX 8.0 /proc/ham tree and reverse-export YAML")
     def api_live_ham_tree(request: Request) -> dict[str, Any]:
+        _verify_origin_if_present(request)
         _verify_api_token(request, state["api_token"])
         try:
             tree = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "INSPECT_HAM", state["agent_token"])
@@ -551,6 +580,7 @@ def create_app(
 
     @app.post("/api/live/inject", tags=["Live Target"], summary="Dispatch an authenticated chaos fault command to the live QNX 8.0 target")
     def api_live_inject(req: InjectRequest, request: Request) -> dict[str, Any]:
+        _verify_origin_if_present(request)
         _verify_api_token(request, state["api_token"])
         allowed = {
             "sigkill": "INJECT_SIGKILL",
@@ -572,6 +602,7 @@ def create_app(
 
     @app.post("/api/live/kill-entity", tags=["Live Target"], summary="Send SIGKILL to any /proc/ham discovered entity by name")
     def api_live_kill_entity(req: KillEntityRequest, request: Request) -> dict[str, Any]:
+        _verify_origin_if_present(request)
         _verify_api_token(request, state["api_token"])
         ename = req.entity_name
         if not _SAFE_ENTITY_RE.match(ename):

@@ -995,3 +995,167 @@ def test_static_demo_export_image_examples_action_and_security_policy(tmp_path: 
     sec_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "procmgr_ability" in sec_md and "127.0.0.1" in sec_md
 
+
+def test_final_dual_audit_regressions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import time
+    from fastapi.testclient import TestClient
+
+    from qnx_ham_studio import __version__
+    from qnx_ham_studio.c_scanner import scan_c_path, scan_c_text
+    from qnx_ham_studio.codegen import generate_all_scaffold_files
+    from qnx_ham_studio.image_checker import check_image_text
+    from qnx_ham_studio.schema import load_topology_text
+    from qnx_ham_studio.server import create_app
+
+    # 1. Packaging parity: canonical qnx_ha_client.h bundled byte-for-byte & pyproject.toml valid
+    canon_h = (REPO_ROOT / "target" / "include" / "qnx_ha_client.h").read_bytes()
+    pkg_h = (REPO_ROOT / "host" / "qnx_ham_studio" / "data" / "qnx_ha_client.h").read_bytes()
+    assert pkg_h == canon_h
+    pyproject_txt = (REPO_ROOT / "host" / "pyproject.toml").read_text(encoding="utf-8")
+    assert "../README.md" not in pyproject_txt
+    assert f'version = "{__version__}"' in pyproject_txt
+
+    # 2. LICENSE canonical Apache-2.0 text intact
+    lic = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "under no legal theory" in lic
+    assert "legal Space" not in lic
+    assert "construed as modifying the License." in lic
+    assert "construed as construed as" not in lic
+
+    # 3. IFS checker catches dangling libham.so -> libham.so.2 symlink when libham.so.2 binary is missing
+    dangling_ifs = (
+        "[type=link] lib/libham.so=libham.so.2\n"
+        "bin/ham=usr/sbin/ham\n"
+        "bin/hamctrl=usr/sbin/hamctrl\n"
+    )
+    rep_dang = check_image_text(dangling_ifs, "dangling.custom")
+    assert rep_dang.passed is False
+    assert "QNXIMG001" in {f.rule_id for f in rep_dang.findings}
+
+    # External script & display_msg must not false-positive
+    ext_script_ifs = (
+        "[+script] .script = /opt/qnx/startup.sh\n"
+        "lib/libham.so.2=usr/lib/libham.so.2\n"
+        "[type=link] lib/libham.so=libham.so.2\n"
+        "bin/ham=usr/sbin/ham\n"
+        "bin/hamctrl=usr/sbin/hamctrl\n"
+    )
+    rep_ext = check_image_text(ext_script_ifs, "ext.build")
+    assert rep_ext.passed is True and rep_ext.warning_count == 0
+
+    disp_ifs = (
+        "[+script] .script = {\n"
+        "  display_msg \"Starting ham services\"\n"
+        "  /system/bin/ham -vv &\n"
+        "  waitfor /proc/ham 5\n"
+        "  /system/bin/aegis_sensor_rm &\n"
+        "}\n"
+        "lib/libham.so.2=usr/lib/libham.so.2\n"
+        "[type=link] lib/libham.so=libham.so.2\n"
+        "bin/ham=usr/sbin/ham\n"
+        "bin/hamctrl=usr/sbin/hamctrl\n"
+    )
+    rep_disp = check_image_text(disp_ifs, "disp.build")
+    assert rep_disp.passed is True and rep_disp.warning_count == 0
+
+    # 4. Codegen honors notify_only & emits per-ARCH build/$(ARCH) Makefile
+    gold_yaml = (REPO_ROOT / "topologies" / "telemetry-ha.yaml").read_text(encoding="utf-8")
+    notify_yaml = gold_yaml.replace("action: restart", "action: notify_only", 1)
+    files_restart = generate_all_scaffold_files(load_topology_text(gold_yaml))
+    files_notify = generate_all_scaffold_files(load_topology_text(notify_yaml))
+    assert "ham_action_restart" in files_restart["aegis_sensor_rm.c"]
+    assert "log_notify_only" in files_notify["aegis_sensor_rm.c"]
+    assert "ham_action_restart" not in files_notify["aegis_sensor_rm.c"]
+    assert "OUT_DIR ?= build/$(ARCH)" in files_restart["Makefile"]
+    assert ".PHONY: all clean" in files_restart["Makefile"]
+
+    # 5. C scanner linear performance (QNXC009 ReDoS & QNXC010 O(F^2)) + false-positive fixes + ancestor build/ dir
+    t0 = time.monotonic()
+    redos_src = "int io_read(resmgr_context_t *ctp) {\n;" + (" " * 12000) + "x();\nreturn 0;\n}\n"
+    scan_c_text(redos_src, "redos.c")
+    assert (time.monotonic() - t0) < 0.8
+
+    t1 = time.monotonic()
+    many_fns = "".join(f"static void f{i}(void) {{ }}\n" for i in range(600))
+    scan_c_text(many_fns, "many.c")
+    assert (time.monotonic() - t1) < 1.5
+
+    no_hb = 'void f(void) { ham_attach_self("svc", 0, 0, 0, 0); printf("migrated from ha_open()"); }\n'
+    rep_no_hb = scan_c_text(no_hb, "no_hb.c")
+    assert "QNXC003" not in {f.rule_id for f in rep_no_hb.findings}
+    assert "QNXC008" not in {f.rule_id for f in rep_no_hb.findings}
+
+    priv_only = '#include <ha/ham.h>\nvoid f(void) { ChannelCreate(_NTO_CHF_PRIVATE); }\n'
+    rep_priv = scan_c_text(priv_only, "priv.c")
+    assert rep_priv.passed is True  # WARNING, not ERROR without pulse API context
+
+    nested_build = tmp_path / "build" / "driver_src"
+    nested_build.mkdir(parents=True)
+    (nested_build / "bad.c").write_text('#include <ha/ha.h>\nint x(void){return 0;}\n', encoding="utf-8")
+    rep_nested = scan_c_path(nested_build)
+    assert rep_nested.files_scanned == 1 and rep_nested.passed is False
+
+    # 6. Server hardening: non-ASCII token -> 401 (not 500), /mcp Origin & Content-Type, /api/generate collision -> 400
+    from starlette.requests import Request as StarletteRequest
+    from fastapi import HTTPException
+    from qnx_ham_studio.server import _verify_api_token
+
+    raw_req = StarletteRequest({"type": "http", "headers": [(b"x-api-key", b"caf\xe9")]})
+    with pytest.raises(HTTPException) as exc_info:
+        _verify_api_token(raw_req, "secret-tok")
+    assert exc_info.value.status_code == 401
+
+    app = create_app(repo_root=REPO_ROOT, mode="replay", api_token="secret-tok")
+    tc = TestClient(app)
+    assert (
+        tc.post(
+            "/mcp",
+            content='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}',
+            headers={"Content-Type": "text/plain", "X-API-Key": "secret-tok"},
+        ).status_code
+        == 415
+    )
+    assert (
+        tc.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            headers={"Origin": "https://evil.example", "X-API-Key": "secret-tok"},
+        ).status_code
+        == 403
+    )
+    reserved_yaml = gold_yaml.replace("id: aegis_sensor_rm", "id: clean", 1)
+    assert tc.post("/api/generate", json={"yaml_text": reserved_yaml}).status_code == 400
+
+    # 7. check-evidence --skip-sha256 prints SKIPPED (never OK) and rejects failed security_checks
+    ev_dir = tmp_path / "ev"
+    ev_dir.mkdir()
+    bad_summary = {
+        "total_trials": 10,
+        "total_managed_passed": 10,
+        "total_baseline_failed": 10,
+        "total_client_crashes": 0,
+        "total_orphan_leaks": 0,
+        "security_checks": {"pulse_wakeup_verified": False},
+    }
+    (ev_dir / "proof_summary.json").write_text(json.dumps(bad_summary), encoding="utf-8")
+    rc_ev = cli_main(["check-evidence", str(ev_dir), "--skip-sha256"])
+    out_ev = capsys.readouterr().out
+    assert rc_ev == 1
+    assert "sha256=SKIPPED" in out_ev
+    assert "sha256=OK" not in out_ev
+
+    # 8. Static demo exports real MD/XML files, ham_tree_bundle, and absolute og:image
+    demo_out = tmp_path / "demo_subpath"
+    assert cli_main(["export-demo", "--repo-root", str(REPO_ROOT), "--out", str(demo_out)]) == 0
+    demo_html = (demo_out / "index.html").read_text(encoding="utf-8")
+    assert 'href="./qnx-ham-verification-report.md"' in demo_html
+    assert 'href="./qnx-ham-proof-junit.xml"' in demo_html
+    assert "/api/evidence/" not in demo_html
+    assert 'content="https://e2289450629.github.io/qnx-ham-studio/og-preview.png"' in demo_html
+    assert (demo_out / "qnx-ham-verification-report.md").is_file()
+    assert (demo_out / "qnx-ham-proof-junit.xml").is_file()
+    demo_json = json.loads((demo_out / "demo-data.json").read_text(encoding="utf-8"))
+    assert demo_json["ham_tree_bundle"] is not None
+    assert demo_json["ham_tree_bundle"]["report"]["passed"] is True
+
+

@@ -69,9 +69,9 @@
     <text x="298" y="76" fill="#4DA3FF" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">15 / 15 PASS</text>
     <text x="298" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13">5 Pulses + CONDSTATE &amp; RAISE</text>
 
-    <text x="570" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">GUARDIAN CHAIN</text>
-    <text x="570" y="76" fill="#E6EDF5" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">10x PROMOTE</text>
-    <text x="570" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13.5">SIGKILL HAM -> Guardian takes over</text>
+    <text x="570" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">APP CONTINUITY</text>
+    <text x="570" y="76" fill="#E6EDF5" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">10x SURVIVED</text>
+    <text x="570" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13.5">App heals across HAM kills (0 crash)</text>
 
     <text x="842" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">MULTI-RM ISOLATION</text>
     <text x="842" y="76" fill="#E5A00D" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">0 LEAKS</text>

@@ -122,8 +122,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_proof_evidence",
         "description": (
-            "Return the recorded QNX OS 8.0 QEMU 60-trial functional fault-injection proof summary "
-            "together with live SHA256SUMS.txt cryptographic integrity verification."
+            "Return the recorded QNX OS 8.0 QEMU 120-trial (60 contrast baseline + 60 managed + 2-RM) "
+            "functional fault-injection proof summary together with live SHA256SUMS.txt integrity verification."
         ),
         "inputSchema": {
             "type": "object",
@@ -152,8 +152,8 @@ def _list_resources(repo_root: Path) -> list[dict[str, Any]]:
         },
         {
             "uri": "qnx-ham://evidence/summary",
-            "name": "QNX 8.0 60-Trial Proof Summary",
-            "description": "Recorded QNX OS 8.0 QEMU fault-injection verification summary JSON.",
+            "name": "QNX 8.0 120-Trial Proof Summary",
+            "description": "Recorded QNX OS 8.0 QEMU fault-injection verification summary JSON (60 baseline + 60 managed).",
             "mimeType": "application/json",
         },
     ]

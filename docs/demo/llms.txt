@@ -31,6 +31,7 @@ QNX-HAM Studio combines native QNX OS 8.0 High Availability Manager (`ham`, Guar
 - `qnx-ham check-evidence evidence/qnx800-x86_64-qemu` — Verify 120-trial + 2-RM proof summary AND SHA-256 integrity manifest (`SHA256SUMS.txt`).
 - `qnx-ham run-proof --trials 10 --vm-dir ~/qnx-vm/qnx800-ham-qemu` — Execute live QNX 8.0 QEMU fault-injection verification.
 - `qnx-ham serve --mode replay --port 8080` — Launch the dynamic Avionics Telemetry Console web workbench.
+- `qnx-ham export-demo --out docs/demo` — Export the zero-backend static GitHub Pages bundle of the Workbench.
 - `qnx-ham mcp` — Run the stdio Model Context Protocol (MCP) server for AI coding agents.
 
 ## Core Documentation & Artifacts

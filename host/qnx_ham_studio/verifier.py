@@ -550,7 +550,7 @@ def run_full_proof_suite(
 
         cli_after_3 = st.get("client_status") or {}
         security_checks["pulse_delivery_verified"] = cli_after_3.get("pulse_rx_count", 0) >= trials_per_scenario * 3
-        security_checks["pulse_wakeup_verified"] = cli_after_3.get("pulse_wakeup_count", 0) >= trials_per_scenario
+        security_checks["pulse_wakeup_verified"] = cli_after_3.get("pulse_wakeup_count", 0) >= trials_per_scenario * 3
         security_checks["recovery_cb_gain_synced"] = (
             cli_after_3.get("recovery_cb_count", 0) >= trials_per_scenario * 3
             and (st.get("frame") or {}).get("config_gain") == 250

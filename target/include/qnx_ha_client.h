@@ -46,6 +46,7 @@ typedef struct qnx_ha_conn {
     int                  max_retries;
     int                  backoff_ms;
     int                  lock_initialized;
+    int                  recovery_pending;
     uint32_t             reopen_count;
     uint32_t             fail_count;
     uint32_t             recovery_cb_count;
@@ -102,10 +103,9 @@ static inline int qnx_ha_is_recoverable_errno(int err) {
         case ECONNRESET:
         case ECONNABORTED:
         case ENOTCONN:
-        case EINTR:
-        case EAGAIN:
-        case ENOSYS:
+#ifdef EHOSTDOWN
         case EHOSTDOWN:
+#endif
         case ETIMEDOUT:
         case ECANCELED:
             return 1;
@@ -132,7 +132,9 @@ static inline int qnx_ha_open(
         errno = ENAMETOOLONG;
         return -1;
     }
-    if (pthread_mutex_init(&conn->lock, NULL) != 0) {
+    int mrc = pthread_mutex_init(&conn->lock, NULL);
+    if (mrc != 0) {
+        errno = mrc;
         return -1;
     }
     conn->lock_initialized = 1;
@@ -150,8 +152,10 @@ static inline int qnx_ha_open(
     }
     conn->fd = fd;
     if (fd < 0) {
+        int saved_err = errno;
         pthread_mutex_destroy(&conn->lock);
         conn->lock_initialized = 0;
+        errno = saved_err;
     }
     return fd;
 }
@@ -210,20 +214,56 @@ static inline int qnx_ha_reopen_locked(qnx_ha_conn_t *conn) {
             conn->fd = orig_fd;
             conn->reopen_count++;
             if (conn->recovery_cb != NULL) {
+                conn->recovery_pending = 1;
                 errno = 0;
                 if (conn->recovery_cb(conn->fd, conn->recovery_ctx) != 0) {
                     last_err = (errno != 0) ? errno : EIO;
-                    qnx_ha_sleep_ms(conn->backoff_ms);
+                    if (attempt < conn->max_retries) {
+                        qnx_ha_sleep_ms(conn->backoff_ms);
+                    }
                     continue;
                 }
+                conn->recovery_pending = 0;
                 conn->recovery_cb_count++;
+            } else {
+                conn->recovery_pending = 0;
             }
             return attempt;
         }
         last_err = errno;
-        qnx_ha_sleep_ms(conn->backoff_ms);
+        if (attempt < conn->max_retries) {
+            qnx_ha_sleep_ms(conn->backoff_ms);
+        }
     }
     errno = last_err;
+    return -1;
+}
+
+/*
+ * Enforce the post-recovery calibration contract before issuing business I/O:
+ * if a prior reopen succeeded on dup2() but recovery_cb() failed, block normal
+ * I/O until recovery_cb() completes cleanly on the preserved descriptor.
+ */
+static inline int qnx_ha_ensure_recovered_locked(qnx_ha_conn_t *conn, int *recovered_out) {
+    if (!conn->recovery_pending) {
+        return 0;
+    }
+    if (conn->recovery_cb == NULL) {
+        conn->recovery_pending = 0;
+        return 0;
+    }
+    errno = 0;
+    if (conn->recovery_cb(conn->fd, conn->recovery_ctx) == 0) {
+        conn->recovery_pending = 0;
+        conn->recovery_cb_count++;
+        if (recovered_out != NULL && *recovered_out == 0) {
+            *recovered_out = 1;
+        }
+        return 0;
+    }
+    if (errno == 0) {
+        errno = EIO;
+    }
     return -1;
 }
 
@@ -269,10 +309,21 @@ static inline ssize_t qnx_ha_read(
         errno = EBADF;
         return -1;
     }
+    if (qnx_ha_ensure_recovered_locked(conn, recovered_out) != 0) {
+        int rec_err = errno;
+        conn->fail_count++;
+        pthread_mutex_unlock(&conn->lock);
+        errno = rec_err;
+        return -1;
+    }
     ssize_t n = read(conn->fd, buf, nbytes);
     if (n > 0) {
         pthread_mutex_unlock(&conn->lock);
         return n;
+    }
+    if (n == 0 && !conn->enable_recovery) {
+        pthread_mutex_unlock(&conn->lock);
+        return 0;
     }
     int err = (n == 0) ? EPIPE : errno;
     if (!conn->enable_recovery || !qnx_ha_is_recoverable_errno(err)) {
@@ -301,7 +352,9 @@ static inline ssize_t qnx_ha_read(
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        qnx_ha_sleep_ms(conn->backoff_ms);
+        if (round == 0) {
+            qnx_ha_sleep_ms(conn->backoff_ms);
+        }
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -338,6 +391,13 @@ static inline ssize_t qnx_ha_write(
         errno = EBADF;
         return -1;
     }
+    if (qnx_ha_ensure_recovered_locked(conn, recovered_out) != 0) {
+        int rec_err = errno;
+        conn->fail_count++;
+        pthread_mutex_unlock(&conn->lock);
+        errno = rec_err;
+        return -1;
+    }
     ssize_t n = write(conn->fd, buf, nbytes);
     if (n >= 0) {
         pthread_mutex_unlock(&conn->lock);
@@ -370,7 +430,9 @@ static inline ssize_t qnx_ha_write(
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        qnx_ha_sleep_ms(conn->backoff_ms);
+        if (round == 0) {
+            qnx_ha_sleep_ms(conn->backoff_ms);
+        }
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -401,6 +463,12 @@ static inline int qnx_ha_devctl(
         pthread_mutex_unlock(&conn->lock);
         return EBADF;
     }
+    if (qnx_ha_ensure_recovered_locked(conn, recovered_out) != 0) {
+        int rec_err = errno;
+        conn->fail_count++;
+        pthread_mutex_unlock(&conn->lock);
+        return rec_err;
+    }
     int rc = devctl(conn->fd, dcmd, data_ptr, n_bytes, dev_info_ptr);
     if (rc == EOK) {
         pthread_mutex_unlock(&conn->lock);
@@ -416,6 +484,9 @@ static inline int qnx_ha_devctl(
     for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
+            if (errno != 0) {
+                rc = errno;
+            }
             break;
         }
         total_attempts += attempts;
@@ -430,7 +501,9 @@ static inline int qnx_ha_devctl(
         if (!qnx_ha_is_recoverable_errno(rc)) {
             break;
         }
-        qnx_ha_sleep_ms(conn->backoff_ms);
+        if (round == 0) {
+            qnx_ha_sleep_ms(conn->backoff_ms);
+        }
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -461,12 +534,20 @@ static inline long qnx_ha_msgsend(
         errno = EBADF;
         return -1;
     }
+    if (qnx_ha_ensure_recovered_locked(conn, recovered_out) != 0) {
+        int rec_err = errno;
+        conn->fail_count++;
+        pthread_mutex_unlock(&conn->lock);
+        errno = rec_err;
+        return -1;
+    }
+    errno = 0;
     long rc = MsgSend(conn->fd, smsg, sbytes, rmsg, rbytes);
     if (rc != -1) {
         pthread_mutex_unlock(&conn->lock);
         return rc;
     }
-    int err = errno;
+    int err = (errno != 0) ? errno : EIO;
     if (!conn->enable_recovery || !qnx_ha_is_recoverable_errno(err)) {
         conn->fail_count++;
         pthread_mutex_unlock(&conn->lock);
@@ -481,6 +562,7 @@ static inline long qnx_ha_msgsend(
             break;
         }
         total_attempts += attempts;
+        errno = 0;
         rc = MsgSend(conn->fd, smsg, sbytes, rmsg, rbytes);
         if (rc != -1) {
             if (recovered_out != NULL) {
@@ -489,11 +571,13 @@ static inline long qnx_ha_msgsend(
             pthread_mutex_unlock(&conn->lock);
             return rc;
         }
-        err = errno;
+        err = (errno != 0) ? errno : EIO;
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        qnx_ha_sleep_ms(conn->backoff_ms);
+        if (round == 0) {
+            qnx_ha_sleep_ms(conn->backoff_ms);
+        }
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;

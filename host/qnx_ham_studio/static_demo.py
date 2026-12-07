@@ -142,12 +142,28 @@ def build_static_demo_payload(repo_root: Path) -> dict[str, Any]:
     multi_rm_proof = _load_json_safe(evidence_dir / "multi_rm_proof.json", None)
     sha_ok, sha_errors = verify_sha256_manifest(evidence_dir)
 
+    ham_tree_bundle: dict[str, Any] | None = None
+    if isinstance(ham_tree, dict) and ham_tree.get("exported_yaml"):
+        ht_yaml = str(ham_tree["exported_yaml"])
+        try:
+            ht_spec = load_topology_text(ht_yaml)
+            ht_rep = audit_topology(ht_spec, ht_yaml)
+            ham_tree_bundle = {
+                "yaml_text": ht_yaml,
+                "report": ht_rep.to_dict(),
+                "spec": ht_spec.model_dump(),
+                "files": generate_all_scaffold_files(ht_spec) if ht_spec.entities else {},
+            }
+        except Exception:
+            ham_tree_bundle = None
+
     return {
         "static_demo": True,
         "topologies": topologies_out,
         "c_samples": c_samples_out,
         "image_samples": image_samples_out,
         "synth_presets": synth_presets,
+        "ham_tree_bundle": ham_tree_bundle,
         "evidence": {
             "summary": summary,
             "timeline": timeline,
@@ -163,30 +179,43 @@ def build_static_demo_payload(repo_root: Path) -> dict[str, Any]:
     }
 
 
-def export_static_demo(repo_root: Path, out_dir: Path) -> list[Path]:
+def export_static_demo(
+    repo_root: Path,
+    out_dir: Path,
+    public_url: str = "https://e2289450629.github.io/qnx-ham-studio",
+) -> list[Path]:
     """Export a zero-backend GitHub Pages static bundle of QNX-HAM Studio Workbench."""
     root = repo_root.resolve()
     web_dir = root / "web"
     out = out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    pub = public_url.rstrip("/")
 
     written: list[Path] = []
+    payload = build_static_demo_payload(root)
 
-    # 1. Rewritten index.html with data-static-demo="true" and relative asset paths
+    # 1. Rewritten index.html with data-static-demo="true", relative asset/report links, and absolute og:image
     raw_html = (web_dir / "index.html").read_text(encoding="utf-8")
     static_html = (
         raw_html.replace('<html lang="en">', '<html lang="en" data-static-demo="true">', 1)
         .replace('href="/static/styles.css"', 'href="./styles.css"')
         .replace('src="/static/app.js"', 'src="./app.js"')
         .replace('href="/favicon.ico"', 'href="./favicon.svg"')
-        .replace('content="/og-preview.png"', 'content="./og-preview.png"')
+        .replace('content="/og-preview.png"', f'content="{pub}/og-preview.png"')
+        .replace(
+            '<meta property="og:type" content="website" />',
+            f'<meta property="og:type" content="website" />\n  <meta property="og:url" content="{pub}/" />',
+            1,
+        )
         .replace('href="/llms.txt"', 'href="./llms.txt"')
+        .replace('href="/api/evidence/report.md"', 'href="./qnx-ham-verification-report.md"')
+        .replace('href="/api/evidence/junit.xml"', 'href="./qnx-ham-proof-junit.xml"')
     )
     index_path = out / "index.html"
     index_path.write_text(static_html, encoding="utf-8", newline="\n")
     written.append(index_path)
 
-    # 2. Static JS, CSS, favicon, preview image, llms.txt, and .nojekyll
+    # 2. Static JS, CSS, favicon, preview image, llms.txt, downloadable reports, and .nojekyll
     for fname in ("styles.css", "app.js"):
         dst = out / fname
         shutil.copy2(web_dir / fname, dst)
@@ -208,12 +237,23 @@ def export_static_demo(repo_root: Path, out_dir: Path) -> list[Path]:
         shutil.copy2(llms_src, llms_dst)
         written.append(llms_dst)
 
+    report_md = (payload.get("evidence") or {}).get("report_md") or ""
+    if report_md:
+        md_dst = out / "qnx-ham-verification-report.md"
+        md_dst.write_text(report_md, encoding="utf-8", newline="\n")
+        written.append(md_dst)
+
+    junit_xml = (payload.get("evidence") or {}).get("junit_xml") or ""
+    if junit_xml:
+        xml_dst = out / "qnx-ham-proof-junit.xml"
+        xml_dst.write_text(junit_xml, encoding="utf-8", newline="\n")
+        written.append(xml_dst)
+
     nojekyll = out / ".nojekyll"
     nojekyll.write_text("", encoding="utf-8")
     written.append(nojekyll)
 
     # 3. Precomputed zero-backend demo-data.json
-    payload = build_static_demo_payload(root)
     data_path = out / "demo-data.json"
     data_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
     written.append(data_path)

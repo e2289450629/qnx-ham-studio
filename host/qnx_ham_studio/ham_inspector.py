@@ -9,9 +9,11 @@ import yaml
 
 
 def _safe_ident(raw: str, fallback: str = "qnx_entity", max_len: int = 52) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", raw.strip())
-    if not cleaned or not re.match(r"^[A-Za-z_]", cleaned):
-        cleaned = f"ent_{cleaned}" if cleaned else fallback
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", (raw or "").strip()).strip("_-")
+    if not cleaned:
+        return fallback[:max_len]
+    if not cleaned[0].isalnum():
+        cleaned = f"ent_{cleaned}"
     return cleaned[:max_len]
 
 
@@ -143,8 +145,10 @@ def ham_tree_to_topology_yaml(tree: dict[str, Any], name: str = "discovered-qnx8
             "name": _safe_ident(name, "discovered-qnx8-ham"),
             "target": "qnx800-x86_64-qemu",
             "description": (
-                f"Reverse-discovered from live QNX OS 8.0 /proc/ham "
-                f"(HAM PID {ham_pid}, Guardian PID {guardian_pid})."
+                f"Draft topology reverse-discovered from live QNX OS 8.0 /proc/ham "
+                f"(HAM PID {ham_pid}, Guardian PID {guardian_pid}). "
+                "Observed from /proc/ham: entity names, PIDs, heartbeat period/marks, conditions, actions. "
+                "Inferred defaults to verify before deploying: mount_path, binary args, restart window, client specs."
             ),
         },
         "ham": {
@@ -167,4 +171,9 @@ def ham_tree_to_topology_yaml(tree: dict[str, Any], name: str = "discovered-qnx8
             for ent in entities
         ],
     }
-    return yaml.safe_dump(doc, sort_keys=False)
+    header = (
+        "# Draft ha-topology.yaml reverse-discovered from live QNX OS 8.0 /proc/ham\n"
+        "# Observed from kernel /proc/ham: entity names, PIDs, heartbeat period/marks, conditions, actions.\n"
+        "# Inferred defaults (review before deploying): mount_path, window_sec, fallback binary, clients.\n"
+    )
+    return header + yaml.safe_dump(doc, sort_keys=False)

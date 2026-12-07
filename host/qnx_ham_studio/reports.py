@@ -394,15 +394,18 @@ def write_sha256_manifest(directory: str | Path) -> Path:
     return manifest_path
 
 
-def verify_sha256_manifest(directory: str | Path) -> tuple[bool, list[str]]:
-    """Verify every file recorded in SHA256SUMS.txt against its current SHA-256 digest."""
+def verify_sha256_manifest(
+    directory: str | Path,
+    required_files: tuple[str, ...] | None = None,
+) -> tuple[bool, list[str]]:
+    """Verify every file recorded in SHA256SUMS.txt (and optional required files) against its SHA-256 digest."""
     root = Path(directory).resolve()
     manifest_path = root / "SHA256SUMS.txt"
     if not manifest_path.exists():
         return False, ["SHA256SUMS.txt is missing"]
 
     errors: list[str] = []
-    checked = 0
+    checked_names: set[str] = set()
     for lineno, line in enumerate(manifest_path.read_text(encoding="utf-8").splitlines(), start=1):
         stripped = line.strip()
         if not stripped:
@@ -424,8 +427,12 @@ def verify_sha256_manifest(directory: str | Path) -> tuple[bool, list[str]]:
             errors.append(
                 f"SHA-256 mismatch for {rel_name}: expected {expected_hash[:16]}..., got {actual_hash[:16]}..."
             )
-        checked += 1
+        checked_names.add(rel_name)
 
-    if checked == 0:
+    if not checked_names:
         errors.append("SHA256SUMS.txt contains zero entries")
+    if required_files:
+        for req in required_files:
+            if req not in checked_names:
+                errors.append(f"Required evidence file missing from SHA256SUMS.txt: {req}")
     return len(errors) == 0, errors

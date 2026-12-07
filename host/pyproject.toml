@@ -4,9 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qnx-ham-studio"
-version = "1.0.0"
+version = "1.1.0"
 description = "Declarative High-Availability, Microkernel Self-Healing & Chaos Verification Workbench for QNX OS 8.0"
-readme = "../README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"
 authors = [{name = "Xuliu Tang"}]
@@ -29,3 +28,6 @@ qnx-ham = "qnx_ham_studio.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["qnx_ham_studio*"]
+
+[tool.setuptools.package-data]
+qnx_ham_studio = ["data/*.h"]

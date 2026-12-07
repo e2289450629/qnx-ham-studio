@@ -88,11 +88,15 @@ def _partition_manifest_and_scripts(raw_lines: list[str]) -> tuple[list[tuple[in
         if not line:
             continue
         if not in_script and re.search(r"\[[^\]]*\+script[^\]]*\]", line):
-            in_script = True
+            # External script syntax `[+script] .script = /opt/qnx/startup.sh` has no inline `{ ... }` block
+            has_open_brace = "{" in line
+            is_external_file = bool(re.search(r"=\s*[^\s{#]+", line)) and not has_open_brace
             script_lines.append((idx, line))
-            brace_depth = line.count("{") - line.count("}")
-            if "{" in line and brace_depth <= 0:
-                in_script = False
+            if not is_external_file:
+                in_script = True
+                brace_depth = line.count("{") - line.count("}")
+                if has_open_brace and brace_depth <= 0:
+                    in_script = False
             continue
         if in_script:
             script_lines.append((idx, line))
@@ -113,9 +117,28 @@ def check_image_text(text: str, filename: str = "system_files.custom") -> ImageC
     manifest_joined = "\n".join(line for _, line in manifest_lines)
     findings: list[ImageCheckFinding] = []
 
-    # QNXIMG001: libham.so.2 must be packaged in file manifest
+    # Partition manifest entries into non-link file entries vs [type=link] symlink entries
+    file_entries: list[tuple[int, str]] = []
+    link_entries: list[tuple[int, str]] = []
+    active_link_attr = False
+    for ln, line in manifest_lines:
+        bracket_attrs = re.findall(r"\[([^\]]+)\]", line)
+        if bracket_attrs:
+            active_link_attr = any(re.search(r"\btype\s*=\s*link\b", a) for a in bracket_attrs)
+        rest = re.sub(r"\[[^\]]+\]", "", line).strip()
+        if rest:
+            if active_link_attr:
+                link_entries.append((ln, rest))
+            else:
+                file_entries.append((ln, rest))
+            if bracket_attrs:
+                active_link_attr = False
+
+    file_manifest_joined = "\n".join(rest for _, rest in file_entries)
+
+    # QNXIMG001: libham.so.2 must be packaged as an actual file (not only referenced as a symlink target!)
     has_libham_so2 = bool(
-        re.search(r"(?:^|[\s=/])libham\.so\.2(?:\s|$|=)", manifest_joined, re.MULTILINE)
+        re.search(r"(?:^|[\s=/])libham\.so\.2(?:\s|$|=)", file_manifest_joined, re.MULTILINE)
     )
     if not has_libham_so2:
         findings.append(
@@ -135,21 +158,11 @@ def check_image_text(text: str, filename: str = "system_files.custom") -> ImageC
             )
         )
 
-    # QNXIMG002: [type=link] libham.so=libham.so.2 symlink (supports multi-attribute & multi-line mkifs blocks)
-    has_libham_link = False
-    active_link_attr = False
-    for _ln, line in manifest_lines:
-        bracket_attrs = re.findall(r"\[([^\]]+)\]", line)
-        if bracket_attrs:
-            active_link_attr = any(re.search(r"\btype\s*=\s*link\b", a) for a in bracket_attrs)
-        rest = re.sub(r"\[[^\]]+\]", "", line).strip()
-        if active_link_attr and rest:
-            if re.search(r"(?:^|[\s/])libham\.so\s*=\s*(?:\S*/)?libham\.so\.2(?:\s|$)", rest):
-                has_libham_link = True
-                break
-            # Single-line `[type=link] foo=bar` resets after entry; standalone `[type=link]` persists until next `[...]`
-            if bracket_attrs:
-                active_link_attr = False
+    # QNXIMG002: [type=link] libham.so=libham.so.2 symlink
+    has_libham_link = any(
+        re.search(r"(?:^|[\s/])libham\.so\s*=\s*(?:\S*/)?libham\.so\.2(?:\s|$)", rest)
+        for _ln, rest in link_entries
+    )
     if not has_libham_link:
         findings.append(
             ImageCheckFinding(
@@ -214,7 +227,10 @@ def check_image_text(text: str, filename: str = "system_files.custom") -> ImageC
         waitfor_idx = -1
         first_service_after_ham_idx = -1
         for pos, (_ln, sline) in enumerate(script_lines):
-            if ham_start_idx == -1 and re.search(r"(?:^|\s)(?:/system/bin/|/sbin/|/usr/sbin/)?ham(?:\s|$|&)", sline):
+            if ham_start_idx == -1 and re.match(
+                r"^\s*(?:[A-Za-z_]\w*=\S+\s+)*(?:/system/bin/|/sbin/|/usr/sbin/|bin/|sbin/)?ham(?:\s|$|&)",
+                sline,
+            ):
                 ham_start_idx = pos
                 continue
             if ham_start_idx >= 0:
@@ -225,6 +241,7 @@ def check_image_text(text: str, filename: str = "system_files.custom") -> ImageC
                     and sline not in ("{", "}")
                     and not sline.startswith("waitfor ")
                     and not sline.startswith("echo ")
+                    and not sline.startswith("display_msg ")
                     and not sline.startswith("sleep ")
                 ):
                     first_service_after_ham_idx = pos
@@ -286,4 +303,11 @@ def check_image_path(path: str | Path) -> ImageCheckReport:
     p = Path(path).resolve()
     if not p.is_file():
         raise FileNotFoundError(f"Image buildfile or snippet does not exist: {p}")
-    return check_image_text(p.read_text(encoding="utf-8", errors="replace"), filename=p.name)
+    if p.stat().st_size > MAX_IMAGE_FILE_BYTES:
+        raise ValueError(f"Image build/snippet exceeds {MAX_IMAGE_FILE_BYTES} byte limit: {p.name}")
+    cwd = Path.cwd().resolve()
+    try:
+        display_name = p.relative_to(cwd).as_posix()
+    except ValueError:
+        display_name = p.name
+    return check_image_text(p.read_text(encoding="utf-8", errors="replace"), filename=display_name)

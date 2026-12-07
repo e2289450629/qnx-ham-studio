@@ -31,6 +31,7 @@
   --state-amber-border: rgba(229, 160, 13, 0.44);
 
   --state-crimson: #e5484d;
+  --state-crimson-ink: #f4767b;
   --state-crimson-bg: rgba(229, 72, 77, 0.14);
   --state-crimson-border: rgba(229, 72, 77, 0.48);
 
@@ -652,7 +653,7 @@ button:disabled {
 }
 
 .state-fault {
-  color: var(--state-crimson);
+  color: var(--state-crimson-ink);
   background: var(--state-crimson-bg);
 }
 
@@ -819,7 +820,7 @@ button:disabled {
 }
 
 .stage-status.tone-fault {
-  color: var(--state-crimson);
+  color: var(--state-crimson-ink);
   background: var(--state-crimson-bg);
   border: 1px solid rgba(229, 72, 77, 0.32);
 }
@@ -1446,7 +1447,7 @@ button:disabled {
 }
 
 .badge-fault {
-  color: var(--state-crimson);
+  color: var(--state-crimson-ink);
   background: var(--state-crimson-bg);
 }
 
@@ -1944,8 +1945,27 @@ button:disabled {
 }
 
 .sha-pill.txt-fault {
+  color: var(--state-crimson-ink);
   background: var(--state-crimson-bg);
   border-color: var(--state-crimson-border);
+}
+
+.txt-muted {
+  color: var(--ink-tertiary);
+}
+
+/* Cross-browser SVG typography classes (Firefox/Safari do not resolve var() in XML font-family attrs) */
+.svg-mono-txt {
+  font-family: var(--font-mono);
+}
+
+.svg-sans-txt {
+  font-family: var(--font-sans);
+}
+
+.svg-badge-txt {
+  font-family: var(--font-mono);
+  font-weight: 600;
 }
 
 .checks-grid {
@@ -2355,7 +2375,7 @@ kbd {
     stroke-width: 2.2;
   }
 
-  .spec-node-clickable:hover > rect:first-of-type {
+  .spec-node-clickable:hover > .spec-node-body {
     stroke-width: 2.2;
     fill: #192434;
   }
@@ -2484,9 +2504,18 @@ kbd {
   .scrubber-track {
     display: none;
   }
+  .chaos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 980px) {
+  .stage {
+    order: -1;
+  }
+  .full-code {
+    max-height: 60vh;
+  }
   .workbench {
     height: auto;
     overflow-x: clip;

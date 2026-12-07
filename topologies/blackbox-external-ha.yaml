@@ -24,11 +24,13 @@ entities:
     heartbeat:
       enabled: false
     recovery:
+      # External ham_attach() supervision restarts the unmodified vendor binary on CONDDEATH
+      # and invokes ham_action_fail_execute(vendor_imu_safe_hold) if binary respawn fails.
       on_abnormal_death:
         action: restart
         max_restarts: 2
         window_sec: 30
-        notify_pulse: true
+        notify_pulse: false
         escalate_to: vendor_imu_safe_hold
 
   - id: vendor_imu_safe_hold

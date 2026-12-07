@@ -20,18 +20,21 @@
 #include <fcntl.h>
 #include <ha/ham.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/neutrino.h>
 #include <sys/procfs.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "aegis_proto.h"
@@ -697,7 +700,7 @@ static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t
         while (*ename == ' ') {
             ename++;
         }
-        if (!is_safe_ham_entity_name(ename)) {
+        if (!is_safe_ham_entity_name(ename) || strcasecmp(ename, "ham") == 0 || strcasecmp(ename, "guardian") == 0) {
             snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"invalid_entity_name\"}\n");
             return;
         }
@@ -729,16 +732,43 @@ static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t
     snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unknown_command\"}\n");
 }
 
+static int64_t monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
 static ssize_t recv_line(int cfd, char *buf, size_t max_sz, int *truncated_out) {
     size_t total = 0;
     int saw_newline = 0;
+    const int64_t deadline_ms = monotonic_ms() + 3000LL;
     if (truncated_out != NULL) {
         *truncated_out = 0;
     }
-    while (total + 1 < max_sz) {
+    while (total + 1 < max_sz && g_running) {
+        int64_t rem_ms = deadline_ms - monotonic_ms();
+        if (rem_ms <= 0) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        struct pollfd pfd;
+        pfd.fd = cfd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        int prc = poll(&pfd, 1, (int)(rem_ms > 3000LL ? 3000 : rem_ms));
+        if (prc < 0) {
+            if (errno == EINTR && g_running) {
+                continue;
+            }
+            return -1;
+        }
+        if (prc == 0) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
         ssize_t n = recv(cfd, buf + total, max_sz - 1 - total, 0);
         if (n < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR && g_running) {
                 continue;
             }
             return -1;
@@ -765,10 +795,10 @@ static ssize_t recv_line(int cfd, char *buf, size_t max_sz, int *truncated_out) 
 
 static void send_all(int cfd, const char *data, size_t len) {
     size_t sent = 0;
-    while (sent < len) {
+    while (sent < len && g_running) {
         ssize_t n = send(cfd, data + sent, len - sent, 0);
         if (n < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR && g_running) {
                 continue;
             }
             break;
@@ -834,7 +864,12 @@ static int serve_tcp(const char *bind_ip, int port) {
     while (g_running) {
         int cfd = accept(sfd, NULL, NULL);
         if (cfd < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR || errno == ECONNABORTED || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
+                struct timespec ts = {0, 50000000L};
+                nanosleep(&ts, NULL);
                 continue;
             }
             break;

@@ -36,13 +36,18 @@
 
 #include "aegis_proto.h"
 
-static volatile sig_atomic_t g_running = 1;
-static volatile sig_atomic_t g_freeze_hb = 0;
+static _Atomic sig_atomic_t g_running = 1;
+static _Atomic int g_freeze_hb = 0;
 static _Atomic uint32_t g_seq = 0;
 static _Atomic uint32_t g_hb_count = 0;
 static _Atomic uint32_t g_config_gain = AEGIS_DEFAULT_CONFIG_GAIN;
 static uint32_t g_generation = 1;
 static uint32_t g_window_starts = 1;
+static int64_t g_window_ts[128];
+static int g_window_ts_n = 0;
+static int g_armed_escalate = 0;
+static char g_last_read_json[256];
+static int g_last_read_len = 0;
 static int g_ham_connected = 0;
 static ham_entity_t *g_ehdl = NULL;
 static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -52,11 +57,16 @@ static void sleep_ms(int ms) {
     if (ms <= 0) {
         return;
     }
-    struct timespec req;
-    req.tv_sec = (time_t)(ms / 1000);
-    req.tv_nsec = (long)(ms % 1000) * 1000000L;
-    while (nanosleep(&req, &req) == -1 && errno == EINTR && g_running) {
-        /* resume remaining sleep */
+    int remaining = ms;
+    while (remaining > 0 && atomic_load(&g_running)) {
+        int chunk = remaining > 100 ? 100 : remaining;
+        struct timespec req;
+        req.tv_sec = (time_t)(chunk / 1000);
+        req.tv_nsec = (long)(chunk % 1000) * 1000000L;
+        while (nanosleep(&req, &req) == -1 && errno == EINTR && atomic_load(&g_running)) {
+            /* resume remaining sleep */
+        }
+        remaining -= chunk;
     }
 }
 
@@ -179,7 +189,7 @@ static void update_sliding_window_generation(void) {
         }
         long long ts_val = 0;
         while (kept_n < 127 && fscanf(fp, "%lld", &ts_val) == 1) {
-            if (ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)g_window_sec) {
+            if (ts_val >= 0 && ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)g_window_sec) {
                 kept[kept_n++] = (int64_t)ts_val;
             }
         }
@@ -190,6 +200,10 @@ static void update_sliding_window_generation(void) {
     kept[kept_n++] = now_s;
     g_generation = total_gen;
     g_window_starts = (uint32_t)kept_n;
+    g_window_ts_n = kept_n;
+    for (int i = 0; i < kept_n; ++i) {
+        g_window_ts[i] = kept[i];
+    }
 
     /* Atomic write-temp + rename so a mid-write SIGKILL cannot corrupt state */
     char tmp_path[300];
@@ -218,7 +232,7 @@ static void update_sliding_window_generation(void) {
 
 static void handle_sigterm(int sig) {
     (void)sig;
-    g_running = 0;
+    atomic_store(&g_running, 0);
 }
 
 static void install_signal_handlers(void) {
@@ -236,13 +250,17 @@ static void drop_unneeded_abilities(void) {
      * Least-privilege QNX 8.0 microkernel hardening:
      * HAM performs process restarts/escalations; this Resource Manager never
      * needs to spawn or fork child processes once initialized.
+     * Deny across ROOT & NONROOT domains and lock irreversibly via PROCMGR_AOP_LOCK.
      */
-    (void)procmgr_ability(
+    int rc = procmgr_ability(
         0,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_FORK,
         PROCMGR_AID_EOL
     );
+    if (rc != EOK) {
+        append_event("procmgr_ability_failed", strerror(rc));
+    }
 }
 
 static int caller_is_privileged(resmgr_context_t *ctp) {
@@ -374,6 +392,38 @@ static void attach_pulse_actions_locked(void) {
 static int arm_ham_conditions_locked(void);
 static int register_ham_policies(void);
 
+static void maybe_rearm_after_window_cooldown(void) {
+    if (!g_enable_ham) {
+        return;
+    }
+    int rearmed = 0;
+    pthread_mutex_lock(&g_ham_mu);
+    if (g_armed_escalate && g_ehdl != NULL) {
+        struct timespec now_ts;
+        clock_gettime(CLOCK_MONOTONIC, &now_ts);
+        int64_t now_s = (int64_t)now_ts.tv_sec;
+        int kept = 0;
+        for (int i = 0; i < g_window_ts_n; ++i) {
+            if (g_window_ts[i] >= 0 && g_window_ts[i] <= now_s &&
+                (now_s - g_window_ts[i]) <= (int64_t)g_window_sec) {
+                g_window_ts[kept++] = g_window_ts[i];
+            }
+        }
+        g_window_ts_n = kept;
+        g_window_starts = (uint32_t)kept;
+        if ((int)g_window_starts <= g_max_restarts) {
+            if (arm_ham_conditions_locked() == 0) {
+                g_armed_escalate = 0;
+                rearmed = 1;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_ham_mu);
+    if (rearmed) {
+        append_event("ham_window_recovered", "rearmed_for_restart");
+    }
+}
+
 static void *heartbeat_worker(void *arg) {
     (void)arg;
     /*
@@ -383,26 +433,34 @@ static void *heartbeat_worker(void *arg) {
      */
     sleep_ms(50);
     int reg_rc = 0;
+    int abilities_dropped = 0;
     if (g_enable_ham) {
         reg_rc = register_ham_policies();
     }
-    /* Always drop unneeded abilities even if HAM registration fails */
-    drop_unneeded_abilities();
-    if (reg_rc != 0) {
-        return NULL;
-    }
-    while (g_running) {
-        if (!g_freeze_hb && g_enable_ham) {
-            pthread_mutex_lock(&g_ham_mu);
-            int hrc = ham_heartbeat();
-            pthread_mutex_unlock(&g_ham_mu);
-            if (hrc == 0) {
-                atomic_fetch_add(&g_hb_count, 1U);
+    if (reg_rc == 0) {
+        while (atomic_load(&g_running)) {
+            /* Re-arm ham_action_restart() after window cooldown BEFORE dropping PROCMGR_AID_SPAWN */
+            maybe_rearm_after_window_cooldown();
+            if (!abilities_dropped && !g_armed_escalate) {
+                drop_unneeded_abilities();
+                abilities_dropped = 1;
             }
+            if (!atomic_load(&g_freeze_hb) && g_enable_ham) {
+                pthread_mutex_lock(&g_ham_mu);
+                int hrc = ham_heartbeat();
+                pthread_mutex_unlock(&g_ham_mu);
+                if (hrc == 0) {
+                    atomic_fetch_add(&g_hb_count, 1U);
+                }
+            }
+            /* Send heartbeat ahead of HAMHBEATMIN period using nanosleep() (safe for >= 1000 ms) */
+            int sleep_period_ms = (int)(((uint64_t)g_hb_interval_ms * 4ULL) / 5ULL);
+            sleep_ms(sleep_period_ms > 50 ? sleep_period_ms : 50);
         }
-        /* Send heartbeat ahead of HAMHBEATMIN period using nanosleep() (safe for >= 1000 ms) */
-        int sleep_period_ms = (int)(((uint64_t)g_hb_interval_ms * 4ULL) / 5ULL);
-        sleep_ms(sleep_period_ms > 50 ? sleep_period_ms : 50);
+    }
+    /* Always drop & lock unneeded abilities even if HAM registration failed */
+    if (!abilities_dropped) {
+        drop_unneeded_abilities();
     }
     return NULL;
 }
@@ -428,36 +486,40 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
     }
-    if (iocb->offset > 0) {
+    if (iocb->offset == 0 || g_last_read_len <= 0) {
+        aegis_telemetry_frame_t frame;
+        fill_frame(&frame);
+        int len = snprintf(
+            g_last_read_json,
+            sizeof(g_last_read_json),
+            "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"PRIMARY\",\"sensor_milli\":%d,\"hb\":%u,\"config_gain\":%u}\n",
+            (unsigned)frame.magic,
+            (unsigned)frame.seq,
+            (int)frame.server_pid,
+            (unsigned)frame.generation,
+            (int)frame.sensor_milli,
+            (unsigned)frame.hb_count,
+            (unsigned)frame.config_gain
+        );
+        if (len < 0) {
+            return EIO;
+        }
+        if (len >= (int)sizeof(g_last_read_json)) {
+            len = (int)sizeof(g_last_read_json) - 1;
+        }
+        g_last_read_len = len;
+    }
+    if (iocb->offset >= g_last_read_len) {
         iocb->offset = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
-    aegis_telemetry_frame_t frame;
-    fill_frame(&frame);
-    char text[256];
-    int len = snprintf(
-        text,
-        sizeof(text),
-        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"PRIMARY\",\"sensor_milli\":%d,\"hb\":%u,\"config_gain\":%u}\n",
-        (unsigned)frame.magic,
-        (unsigned)frame.seq,
-        (int)frame.server_pid,
-        (unsigned)frame.generation,
-        (int)frame.sensor_milli,
-        (unsigned)frame.hb_count,
-        (unsigned)frame.config_gain
-    );
-    if (len < 0) {
-        return EIO;
-    }
-    if (len >= (int)sizeof(text)) {
-        len = (int)sizeof(text) - 1;
-    }
-    size_t nbytes = msg->i.nbytes < (size_t)len ? (size_t)msg->i.nbytes : (size_t)len;
-    iocb->offset = (off_t)nbytes;
-    /* Reply directly while stack buffer 'text' is still live (prevents dangling stack iov) */
-    if (MsgReply(ctp->rcvid, (long)nbytes, text, nbytes) == -1) {
+    off_t prev_offset = iocb->offset;
+    size_t avail = (size_t)(g_last_read_len - prev_offset);
+    size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
+    iocb->offset += (off_t)nbytes;
+    /* Reply directly from persistent snapshot buffer (safe across chunked reads & prevents dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, g_last_read_json + prev_offset, nbytes) == -1) {
         return errno;
     }
     return _RESMGR_NOREPLY;
@@ -547,7 +609,7 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
                 return EPERM;
             }
-            g_freeze_hb = 1;
+            atomic_store(&g_freeze_hb, 1);
             append_event("heartbeat_frozen", "CONDHBEATMISSEDHIGH fault injected via devctl");
             memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
@@ -558,7 +620,7 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
                 return EPERM;
             }
-            g_freeze_hb = 0;
+            atomic_store(&g_freeze_hb, 0);
             append_event("heartbeat_resumed", "heartbeat loop resumed");
             memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
@@ -716,10 +778,19 @@ static int arm_ham_conditions_locked(void) {
         0
     );
 
+    int armed_death_ok = 0;
     if (c_death != NULL) {
         if (escalate_next) {
             free_action_hdl(ham_action_log(c_death, "log_escalate", "Restart budget exhausted; escalating to safe fallback", 1, 1, 0));
-            free_action_hdl(ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0));
+            ham_action_t *act = ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0);
+            if (act != NULL) {
+                armed_death_ok = 1;
+                ham_action_handle_free(act);
+            } else {
+                char errbuf[128];
+                snprintf(errbuf, sizeof(errbuf), "ham_action_execute failed errno=%d (%s)", errno, strerror(errno));
+                append_event("ham_action_execute_failed", errbuf);
+            }
             free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_dev", g_mount_path, 5000, 0));
             if (g_notify_pid > 0 && g_notify_chid >= 0) {
                 free_action_hdl(ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0));
@@ -728,6 +799,7 @@ static int arm_ham_conditions_locked(void) {
             free_action_hdl(ham_action_log(c_death, "log_restart", "CONDDEATH detected; restarting primary Resource Manager", 1, 1, 0));
             ham_action_t *act = ham_action_restart(c_death, "restart_primary", restart_cmd, 0);
             if (act != NULL) {
+                armed_death_ok = 1;
                 ham_action_fail_execute(act, "fail_exec_fallback", fallback_cmd, 0);
                 ham_action_handle_free(act);
             } else {
@@ -741,6 +813,8 @@ static int arm_ham_conditions_locked(void) {
             }
         }
         ham_condition_handle_free(c_death);
+    } else {
+        append_event("ham_condition_death_failed", strerror(errno));
     }
 
     if (c_hb != NULL) {
@@ -769,8 +843,9 @@ static int arm_ham_conditions_locked(void) {
         ham_condition_handle_free(c_raise);
     }
 
+    g_armed_escalate = escalate_next;
     ham_entity_condition_state(g_ehdl, escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY, 0);
-    return 0;
+    return armed_death_ok ? 0 : -1;
 }
 
 static int register_ham_policies(void) {
@@ -934,7 +1009,15 @@ int main(int argc, char **argv) {
     pthread_t hb_tid = 0;
     int hb_started = 0;
     if (g_enable_ham) {
-        if (pthread_create(&hb_tid, NULL, heartbeat_worker, NULL) == 0) {
+        /* Block SIGTERM/SIGINT in worker thread so graceful shutdown always wakes main() dispatch_block() */
+        sigset_t block_set, old_set;
+        sigemptyset(&block_set);
+        sigaddset(&block_set, SIGTERM);
+        sigaddset(&block_set, SIGINT);
+        pthread_sigmask(SIG_BLOCK, &block_set, &old_set);
+        int prc = pthread_create(&hb_tid, NULL, heartbeat_worker, NULL);
+        pthread_sigmask(SIG_SETMASK, &old_set, NULL);
+        if (prc == 0) {
             hb_started = 1;
         } else {
             append_event("hb_thread_failed", "pthread_create failed");
@@ -946,7 +1029,7 @@ int main(int argc, char **argv) {
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) {
         perror("dispatch_context_alloc");
-        g_running = 0;
+        atomic_store(&g_running, 0);
         if (hb_started) {
             pthread_join(hb_tid, NULL);
         }
@@ -954,7 +1037,7 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    while (g_running) {
+    while (atomic_load(&g_running)) {
         dispatch_context_t *next = dispatch_block(ctp);
         if (next == NULL) {
             if (errno == EINTR) {

@@ -77,6 +77,9 @@ int main(void) {
     TEST_CHECK(qnx_ha_is_recoverable_errno(EINVAL) == 0);
     TEST_CHECK(qnx_ha_is_recoverable_errno(EPERM) == 0);
     TEST_CHECK(qnx_ha_is_recoverable_errno(ENOTTY) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(EINTR) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(EAGAIN) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(ENOSYS) == 0);
 
     /* 2. Input validation */
     qnx_ha_conn_t bad;
@@ -121,10 +124,14 @@ int main(void) {
     TEST_CHECK(conn.recovery_cb_count == 1U);
     TEST_CHECK(g_cb_hits == 1 && g_cb_last_fd == orig_fd);
 
-    /* 4. Failing recovery callback must NOT report reopen success */
+    /* 4. Failing recovery callback must NOT report reopen success OR allow uncalibrated I/O */
     g_cb_force_fail = 1;
     int fail_reopen_rc = qnx_ha_reopen(&conn);
     TEST_CHECK(fail_reopen_rc == -1 && errno == EACCES);
+    TEST_CHECK(conn.recovery_cb_count == 1U);
+    TEST_CHECK(conn.recovery_pending == 1);
+    ssize_t blocked_read = qnx_ha_read(&conn, buf, sizeof(buf) - 1, &rec);
+    TEST_CHECK(blocked_read == -1 && errno == EACCES);
     TEST_CHECK(conn.recovery_cb_count == 1U);
     g_cb_force_fail = 0;
 
@@ -139,8 +146,31 @@ int main(void) {
     TEST_CHECK(a1.ok == 1 && a2.ok == 1);
     TEST_CHECK(qnx_ha_get_fd(&conn) == orig_fd);
     TEST_CHECK(conn.recovery_cb_count == 21U);
+    TEST_CHECK(conn.recovery_pending == 0);
 
     qnx_ha_close(&conn);
+
+    /* 5b. Recovery pending clears automatically on next business I/O once callback succeeds */
+    qnx_ha_conn_t pconn;
+    int p_orig = qnx_ha_open(&pconn, tmp_file, O_RDONLY, 1, 2, 10);
+    TEST_CHECK(p_orig >= 0);
+    TEST_CHECK(qnx_ha_set_recovery_cb(&pconn, test_recovery_cb, &p_orig) == 0);
+    g_cb_force_fail = 1;
+    TEST_CHECK(qnx_ha_reopen(&pconn) == -1 && errno == EACCES);
+    TEST_CHECK(qnx_ha_read(&pconn, buf, sizeof(buf) - 1, &rec) == -1 && errno == EACCES);
+    g_cb_force_fail = 0;
+    memset(buf, 0, sizeof(buf));
+    ssize_t ok_after_cb = qnx_ha_read(&pconn, buf, sizeof(buf) - 1, &rec);
+    TEST_CHECK(ok_after_cb == 11 && strcmp(buf, "QNX8-HA-OK\n") == 0);
+    TEST_CHECK(pconn.recovery_pending == 0 && pconn.recovery_cb_count == 1U);
+    qnx_ha_close(&pconn);
+
+    /* 5c. Non-recovery connection preserves normal POSIX EOF (returns 0, not -1/EPIPE) */
+    qnx_ha_conn_t nrconn;
+    TEST_CHECK(qnx_ha_open(&nrconn, tmp_file, O_RDONLY, 0, 1, 10) >= 0);
+    TEST_CHECK(qnx_ha_read(&nrconn, buf, sizeof(buf) - 1, &rec) == 11);
+    TEST_CHECK(qnx_ha_read(&nrconn, buf, sizeof(buf) - 1, &rec) == 0);
+    qnx_ha_close(&nrconn);
 
     /* 6. Verify qnx_ha_write() path */
     qnx_ha_conn_t wconn;

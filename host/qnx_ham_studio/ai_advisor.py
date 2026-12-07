@@ -51,10 +51,10 @@ def _slug(text: str, fallback: str) -> str:
 def _extract_prompt_parameters(prompt: str) -> dict[str, Any]:
     lower = prompt.lower()
 
-    # 1. Domain prefix & label
+    # 1. Domain prefix & label (word-boundary matched to avoid substring hits like 'cargo' -> 'car')
     domain_ns, domain_label = "robot", "embedded"
     for ns, label, kws in _DOMAIN_RULES:
-        if any(k in lower for k in kws):
+        if any(re.search(rf"\b{re.escape(k)}\b", lower) for k in kws):
             domain_ns, domain_label = ns, label
             break
 
@@ -91,7 +91,7 @@ def _extract_prompt_parameters(prompt: str) -> dict[str, Any]:
         max_restarts = max(1, min(int(m_mr.group(1)), 5))
 
     window_sec = 30
-    m_win = re.search(r"(\d+)\s*(?:s|sec|secs|second|seconds)\s*(?:window|budget)?", lower)
+    m_win = re.search(r"(\d+)\s*(?:s|sec|secs|second|seconds)\b(?:\s*(?:window|budget))?", lower)
     if m_win:
         window_sec = max(5, min(int(m_win.group(1)), 300))
 
@@ -155,10 +155,14 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
             yaml_text = _call_llm_for_yaml(prompt, safe_url, api_key, model)
             spec = load_topology_text(yaml_text)
             audit = audit_topology(spec, yaml_text)
+            final_yaml = audit.repaired_yaml if not audit.passed else yaml_text
+            if not audit.passed:
+                spec = load_topology_text(final_yaml)
+                audit = audit_topology(spec, final_yaml)
             return {
                 "mode": "llm",
                 "model": model,
-                "yaml": audit.repaired_yaml if not audit.passed else yaml_text,
+                "yaml": final_yaml,
                 "audit": audit.to_dict(),
                 "summary": (
                     f"Synthesized QNX 8.0 HAM topology '{spec.metadata.name}' with {model} "

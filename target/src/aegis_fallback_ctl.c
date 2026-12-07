@@ -28,6 +28,8 @@
 static volatile sig_atomic_t g_running = 1;
 static volatile uint32_t g_seq = 0;
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
+static char g_last_read_json[256];
+static int g_last_read_len = 0;
 
 static int is_safe_abs_path(const char *s) {
     if (s == NULL || s[0] != '/' || strstr(s, "..") != NULL) {
@@ -107,35 +109,37 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
     }
-    aegis_telemetry_frame_t frame;
-    fill_safe_frame(&frame);
-    char text[256];
-    int len = snprintf(
-        text,
-        sizeof(text),
-        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"SAFE_FALLBACK\",\"sensor_milli\":0,\"hb\":0,\"config_gain\":0}\n",
-        (unsigned)frame.magic,
-        (unsigned)frame.seq,
-        (int)frame.server_pid,
-        (unsigned)frame.generation
-    );
-    if (len < 0) {
-        return EIO;
+    if (iocb->offset == 0 || g_last_read_len <= 0) {
+        aegis_telemetry_frame_t frame;
+        fill_safe_frame(&frame);
+        int len = snprintf(
+            g_last_read_json,
+            sizeof(g_last_read_json),
+            "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"SAFE_FALLBACK\",\"sensor_milli\":0,\"hb\":0,\"config_gain\":0}\n",
+            (unsigned)frame.magic,
+            (unsigned)frame.seq,
+            (int)frame.server_pid,
+            (unsigned)frame.generation
+        );
+        if (len < 0) {
+            return EIO;
+        }
+        if (len >= (int)sizeof(g_last_read_json)) {
+            len = (int)sizeof(g_last_read_json) - 1;
+        }
+        g_last_read_len = len;
     }
-    if (len >= (int)sizeof(text)) {
-        len = (int)sizeof(text) - 1;
-    }
-    if (iocb->offset >= len) {
+    if (iocb->offset >= g_last_read_len) {
         iocb->offset = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
     off_t prev_offset = iocb->offset;
-    size_t avail = (size_t)(len - prev_offset);
+    size_t avail = (size_t)(g_last_read_len - prev_offset);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
     iocb->offset += (off_t)nbytes;
-    /* Reply directly while stack buffer 'text' is still live (prevents dangling stack iov) */
-    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev_offset, nbytes) == -1) {
+    /* Reply directly from persistent snapshot buffer (safe across chunked reads & prevents dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, g_last_read_json + prev_offset, nbytes) == -1) {
         return errno;
     }
     return _RESMGR_NOREPLY;
@@ -202,14 +206,17 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    /* Least-privilege QNX 8.0 lockdown: deny spawn, fork, and further pathspace attaches */
-    (void)procmgr_ability(
+    /* Least-privilege QNX 8.0 lockdown: deny & irreversibly lock spawn, fork, and pathspace */
+    int ab_rc = procmgr_ability(
         0,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_PATHSPACE,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_FORK,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_PATHSPACE,
         PROCMGR_AID_EOL
     );
+    if (ab_rc != EOK) {
+        append_event("procmgr_ability_failed", strerror(ab_rc));
+    }
 
     append_event("fallback_active", "HAM escalated to safe-mode fallback Resource Manager");
 

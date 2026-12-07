@@ -333,8 +333,14 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
     funcs = _extract_c_functions(masked)
 
     # QNXC008: Legacy QNX 7.1 libha (<ha/ha.h>, ha_open, ha_reopen, ha_attach) absent in QNX 8.0
-    for m in re.finditer(r'#\s*include\s*[<"]ha/ha\.h[>"]|\b(ha_open|ha_reopen|ha_attach|ha_close)\s*\(', code):
-        ln = _line_no(code, m.start())
+    # Match #include on comment-stripped code, and function calls on string-masked code (avoids string-literal false positives)
+    libha_matches: list[int] = [
+        m.start() for m in re.finditer(r'#\s*include\s*[<"]ha/ha\.h[>"]', code)
+    ] + [
+        m.start() for m in re.finditer(r"\b(ha_open|ha_reopen|ha_attach|ha_close)\s*\(", masked)
+    ]
+    for pos in sorted(libha_matches):
+        ln = _line_no(code, pos)
         findings.append(
             CScanFinding(
                 rule_id="QNXC008",
@@ -359,6 +365,7 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
             continue
         args = _split_top_level_args(arg_blob)
         ln = _line_no(code, m.start())
+        hp_val: int | None = None
         if len(args) >= 2:
             hp_val = _eval_simple_int_expr(args[1])
             if hp_val is not None and 0 < hp_val < 1_000_000_000:
@@ -378,7 +385,8 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
                         snippet=_snippet_at(raw_lines, ln),
                     )
                 )
-        if len(args) >= 4:
+        # Skip hpdl/hpdh ordering check when heartbeats are explicitly disabled (hp == 0)
+        if len(args) >= 4 and hp_val != 0:
             hpdl = _eval_simple_int_expr(args[2])
             hpdh = _eval_simple_int_expr(args[3])
             if hpdl is not None and hpdh is not None and (hpdl >= hpdh or hpdh < 1):
@@ -533,17 +541,18 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
         )
 
     # QNXC009: io_read / io_devctl passes a non-static local stack buffer to _RESMGR_PTR()
+    # Non-overlapping quantifier tokens guarantee strictly O(N) matching (zero ReDoS backtracking)
+    _LOCAL_DECL_RE = re.compile(
+        r"(?:^|[;{}])[ \t\r\n]*(?P<qual>(?:(?:static|extern|const|volatile)[ \t\r\n]+)*)"
+        r"(?:(?:unsigned|signed)[ \t]+)?(?:char|short|int|long|double|float|uint8_t|int8_t|uint16_t|int16_t|uint32_t|int32_t|uint64_t|int64_t|struct[ \t]+[A-Za-z_]\w*|[A-Za-z_]\w*_t)[ \t]+"
+        r"([A-Za-z_]\w*)[ \t]*(?:\[[^\]]*\]|;|=)",
+        re.MULTILINE,
+    )
     for fn_name, fn_params, fn_body, fn_off in funcs:
         if not any(tok in fn_params for tok in ("resmgr_context_t", "io_read_t", "io_devctl_t")):
             continue
         local_stack_vars: set[str] = set()
-        for dm in re.finditer(
-            r"(?:^|[;{}]\s*)(?P<qual>(?:static|extern|const|volatile|\s)+)?"
-            r"(?:unsigned\s+|signed\s+)?(?:char|short|int|long|double|float|uint8_t|int8_t|uint16_t|int16_t|uint32_t|int32_t|uint64_t|int64_t|struct\s+[A-Za-z_]\w*|[A-Za-z_]\w*_t)\s+"
-            r"([A-Za-z_]\w*)\s*(?:\[[^\]]*\]|;|=)",
-            fn_body,
-            re.MULTILINE,
-        ):
+        for dm in _LOCAL_DECL_RE.finditer(fn_body):
             qual = dm.group("qual") or ""
             if re.search(r"\b(?:static|extern)\b", qual):
                 continue
@@ -584,27 +593,35 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
                 )
 
     # QNXC010: Calling ham_action_restart() AFTER procmgr_ability(PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN)
+    # Single linear pass to index function call sites (eliminates O(F^2) dynamic regex compilation)
+    _CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+    fn_calls: list[dict[str, list[int]]] = []
+    fn_deny_pos: list[int | None] = []
     deny_funcs: set[str] = set()
     restart_funcs: set[str] = set()
     for fn_name, _params, fn_body, _off in funcs:
-        if _has_deny_spawn_ability(fn_body) is not None:
+        calls_map: dict[str, list[int]] = {}
+        for cm in _CALL_RE.finditer(fn_body):
+            calls_map.setdefault(cm.group(1), []).append(cm.start())
+        fn_calls.append(calls_map)
+        dpos = _has_deny_spawn_ability(fn_body)
+        fn_deny_pos.append(dpos)
+        if dpos is not None:
             deny_funcs.add(fn_name)
-        if re.search(r"\bham_action_restart\s*\(", fn_body):
+        if "ham_action_restart" in calls_map:
             restart_funcs.add(fn_name)
-    for fn_name, _params, fn_body, _off in funcs:
-        for rf in list(restart_funcs):
-            if rf != fn_name and re.search(rf"\b{re.escape(rf)}\s*\(", fn_body):
-                restart_funcs.add(fn_name)
-        for df in list(deny_funcs):
-            if df != fn_name and re.search(rf"\b{re.escape(df)}\s*\(", fn_body):
-                deny_funcs.add(fn_name)
+    for (fn_name, _params, _body, _off), calls_map in zip(funcs, fn_calls):
+        callees = set(calls_map.keys()) - {fn_name}
+        if callees & restart_funcs:
+            restart_funcs.add(fn_name)
+        if callees & deny_funcs:
+            deny_funcs.add(fn_name)
 
-    for fn_name, _params, fn_body, fn_off in funcs:
-        deny_pos = _has_deny_spawn_ability(fn_body)
+    for (fn_name, _params, _body, fn_off), calls_map, deny_pos in zip(funcs, fn_calls, fn_deny_pos):
         if deny_pos is not None:
-            for mr in re.finditer(r"\bham_action_restart\s*\(", fn_body):
-                if deny_pos < mr.start():
-                    ln = _line_no(code, fn_off + mr.start())
+            for rpos in calls_map.get("ham_action_restart", ()):
+                if deny_pos < rpos:
+                    ln = _line_no(code, fn_off + rpos)
                     findings.append(
                         CScanFinding(
                             rule_id="QNXC010",
@@ -625,18 +642,17 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
         # Helper call ordering inside caller function
         deny_call_pos: int | None = deny_pos
         for df in deny_funcs:
-            if df == fn_name:
-                continue
-            md = re.search(rf"\b{re.escape(df)}\s*\(", fn_body)
-            if md and (deny_call_pos is None or md.start() < deny_call_pos):
-                deny_call_pos = md.start()
+            if df != fn_name and df in calls_map:
+                first_pos = calls_map[df][0]
+                if deny_call_pos is None or first_pos < deny_call_pos:
+                    deny_call_pos = first_pos
         if deny_call_pos is not None:
             for rf in restart_funcs:
-                if rf == fn_name:
+                if rf == fn_name or rf not in calls_map:
                     continue
-                for mr in re.finditer(rf"\b{re.escape(rf)}\s*\(", fn_body):
-                    if deny_call_pos < mr.start():
-                        ln = _line_no(code, fn_off + mr.start())
+                for rpos in calls_map[rf]:
+                    if deny_call_pos < rpos:
+                        ln = _line_no(code, fn_off + rpos)
                         findings.append(
                             CScanFinding(
                                 rule_id="QNXC010",
@@ -676,7 +692,12 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
         )
 
     # QNXC012: ChannelCreate(_NTO_CHF_PRIVATE) blocks cross-process HAM ham_action_notify_pulse() delivery
-    if any(tok in code for tok in ("ham_action_notify_pulse", "MsgReceivePulse", "SUBSCRIBE_PULSE", "ha/ham.h")):
+    has_pulse_context = any(
+        tok in code for tok in ("ham_action_notify_pulse", "MsgReceivePulse", "SUBSCRIBE_PULSE")
+    )
+    has_ham_header = "ha/ham.h" in code
+    if has_pulse_context or has_ham_header:
+        q12_sev = "ERROR" if has_pulse_context else "WARNING"
         for m in re.finditer(r"\bChannelCreate(?:_r)?\s*\(", masked):
             arg_blob = _extract_balanced_call_args(masked, m.end() - 1)
             if arg_blob and re.search(r"\b_NTO_CHF_PRIVATE\b", arg_blob):
@@ -684,7 +705,7 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
                 findings.append(
                     CScanFinding(
                         rule_id="QNXC012",
-                        severity="ERROR",
+                        severity=q12_sev,
                         file=filename,
                         line=ln,
                         title="ChannelCreate(_NTO_CHF_PRIVATE) blocks HAM ham_action_notify_pulse() delivery",
@@ -693,7 +714,7 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
                             "/system/bin/ham from attaching and delivering microkernel recovery pulses."
                         ),
                         qnx_api_ref="ChannelCreate(0) + ham_action_notify_pulse() + MsgReceivePulse()",
-                        suggested_fix="Create a public microkernel channel with ChannelCreate(0) so HAM can deliver pulses.",
+                        suggested_fix="Create a public microkernel channel with ChannelCreate(0) if HAM delivers pulses to this channel.",
                         snippet=_snippet_at(raw_lines, ln),
                     )
                 )
@@ -723,17 +744,22 @@ def scan_c_path(path: str | Path) -> CScanReport:
         files = [target]
     else:
         for p in sorted(target.rglob("*")):
-            if any(part in SKIP_DIRS for part in p.parts):
+            rel_parts = p.relative_to(target).parts
+            if any(part in SKIP_DIRS for part in rel_parts[:-1]):
                 continue
             if p.is_file() and p.suffix.lower() in SCAN_EXTENSIONS:
                 files.append(p)
 
+    cwd = Path.cwd().resolve()
     all_findings: list[CScanFinding] = []
     scanned = 0
     for fpath in files:
         if fpath.stat().st_size > MAX_SCAN_FILE_BYTES:
             continue
-        rel = fpath.name if target.is_file() else fpath.relative_to(target).as_posix()
+        try:
+            rel = fpath.relative_to(cwd).as_posix()
+        except ValueError:
+            rel = fpath.name if target.is_file() else fpath.relative_to(target).as_posix()
         rep = scan_c_text(fpath.read_text(encoding="utf-8", errors="replace"), filename=rel)
         all_findings.extend(rep.findings)
         scanned += 1

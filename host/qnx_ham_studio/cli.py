@@ -32,18 +32,58 @@ from .static_demo import export_static_demo
 from .verifier import run_full_proof_suite
 
 
+def _write_text_safe(out_path: str | Path, text: str) -> Path:
+    p = Path(out_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8", newline="\n")
+    return p
+
+
+def _evidence_claims_pass(summary: dict) -> tuple[bool, list[str]]:
+    reasons: list[str] = []
+    total = int(summary.get("total_trials", 0) or 0)
+    passed = int(summary.get("total_managed_passed", 0) or 0)
+    base_fail = int(summary.get("total_baseline_failed", 0) or 0)
+    crashes = int(summary.get("total_client_crashes", 0) or 0)
+    leaks = int(summary.get("total_orphan_leaks", 0) or 0)
+    if total <= 0:
+        reasons.append("total_trials must be > 0")
+    if passed != total:
+        reasons.append(f"managed_passed={passed} != total_trials={total}")
+    if base_fail != total:
+        reasons.append(f"baseline_failed={base_fail} != total_trials={total}")
+    if crashes != 0:
+        reasons.append(f"client_crashes={crashes} != 0")
+    if leaks != 0:
+        reasons.append(f"orphan_leaks={leaks} != 0")
+    sec_checks = summary.get("security_checks")
+    if isinstance(sec_checks, dict) and sec_checks:
+        failed_checks = [k for k, v in sec_checks.items() if not bool(v)]
+        if failed_checks:
+            reasons.append(f"failed security_checks: {', '.join(failed_checks)}")
+    return len(reasons) == 0, reasons
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     path = Path(args.topology)
-    raw = path.read_text(encoding="utf-8")
+    if not path.is_file():
+        print(f"Error: topology file not found: {path}", file=sys.stderr)
+        return 2
     spec = load_topology(path)
+    raw = path.read_text(encoding="utf-8")
     report = audit_topology(spec, raw)
 
+    try:
+        artifact_uri = path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        artifact_uri = path.as_posix()
+
     if args.junit:
-        Path(args.junit).write_text(audit_to_junit_xml(report), encoding="utf-8", newline="\n")
+        _write_text_safe(args.junit, audit_to_junit_xml(report))
     if args.sarif:
-        Path(args.sarif).write_text(audit_to_sarif(report, artifact_uri=path.as_posix()), encoding="utf-8", newline="\n")
+        _write_text_safe(args.sarif, audit_to_sarif(report, artifact_uri=artifact_uri))
     if args.write_repaired:
-        Path(args.write_repaired).write_text(report.repaired_yaml, encoding="utf-8", newline="\n")
+        _write_text_safe(args.write_repaired, report.repaired_yaml)
 
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
@@ -86,7 +126,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_synthesize(args: argparse.Namespace) -> int:
     res = synthesize_topology_from_prompt(args.prompt)
     if args.out:
-        Path(args.out).write_text(res["yaml"], encoding="utf-8", newline="\n")
+        _write_text_safe(args.out, res["yaml"])
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -110,32 +150,42 @@ def cmd_check_evidence(args: argparse.Namespace) -> int:
         print(f"Error parsing {summary_path}: {exc}", file=sys.stderr)
         return 1
     if args.junit:
-        Path(args.junit).write_text(proof_to_junit_xml(summary), encoding="utf-8", newline="\n")
+        _write_text_safe(args.junit, proof_to_junit_xml(summary))
     if args.markdown:
-        Path(args.markdown).write_text(proof_to_markdown(summary), encoding="utf-8", newline="\n")
+        _write_text_safe(args.markdown, proof_to_markdown(summary))
     if args.manifest:
         write_sha256_manifest(evidence_dir)
 
     sha_ok = True
     sha_errors: list[str] = []
-    if not args.skip_sha256:
-        sha_ok, sha_errors = verify_sha256_manifest(evidence_dir)
+    if args.skip_sha256:
+        sha_label = "SKIPPED"
+    else:
+        sha_ok, sha_errors = verify_sha256_manifest(evidence_dir, required_files=("proof_summary.json",))
+        sha_label = "OK" if sha_ok else "FAILED"
 
     passed = summary.get("total_managed_passed", 0)
     total = summary.get("total_trials", 0)
     baseline_failed = summary.get("total_baseline_failed", 0)
+    claims_ok, claim_errors = _evidence_claims_pass(summary)
     print(
         f"Evidence Check: managed={passed}/{total} passed, "
         f"unguarded_baseline_failures={baseline_failed}/{total}, "
-        f"sha256={'OK' if sha_ok else 'FAILED'}"
+        f"sha256={sha_label}"
     )
     if not sha_ok:
         for err in sha_errors:
             print(f"  [SHA256 ERROR] {err}", file=sys.stderr)
-    return 0 if (total > 0 and passed == total and sha_ok) else 1
+    if not claims_ok:
+        for err in claim_errors:
+            print(f"  [EVIDENCE ERROR] {err}", file=sys.stderr)
+    return 0 if (claims_ok and sha_ok) else 1
 
 
 def cmd_run_proof(args: argparse.Namespace) -> int:
+    if args.trials < 1:
+        print("Error: --trials must be >= 1.", file=sys.stderr)
+        return 2
     from .qemu_bridge import QemuConfig, default_qemu_binary
 
     cfg = QemuConfig(
@@ -153,13 +203,17 @@ def cmd_run_proof(args: argparse.Namespace) -> int:
     passed = summary["total_managed_passed"]
     total = summary["total_trials"]
     base_fail = summary["total_baseline_failed"]
+    claims_ok, claim_errors = _evidence_claims_pass(summary)
     print(
         f"Live QNX 8.0 Proof Suite Complete: managed={passed}/{total} passed, "
         f"unguarded_baseline_failures={base_fail}/{total}, "
         f"client_crashes={summary['total_client_crashes']}, "
         f"orphan_leaks={summary['total_orphan_leaks']}"
     )
-    return 0 if (total > 0 and passed == total) else 1
+    if not claims_ok:
+        for err in claim_errors:
+            print(f"  [EVIDENCE ERROR] {err}", file=sys.stderr)
+    return 0 if claims_ok else 1
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -167,7 +221,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     from .server import create_app
 
-    api_token = args.api_token or os.environ.get("QNX_HAM_API_TOKEN", "").strip()
+    api_token = (args.api_token or os.environ.get("QNX_HAM_API_TOKEN", "")).strip()
     if args.host not in ("127.0.0.1", "localhost", "::1") and not api_token:
         print(
             "Error: Binding to a non-loopback address requires --api-token or QNX_HAM_API_TOKEN.",
@@ -190,9 +244,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_scan(args: argparse.Namespace) -> int:
     report = scan_c_path(args.target)
     if args.sarif:
-        Path(args.sarif).write_text(c_scan_to_sarif(report), encoding="utf-8", newline="\n")
+        _write_text_safe(args.sarif, c_scan_to_sarif(report))
     if args.junit:
-        Path(args.junit).write_text(c_scan_to_junit_xml(report), encoding="utf-8", newline="\n")
+        _write_text_safe(args.junit, c_scan_to_junit_xml(report))
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
@@ -217,9 +271,9 @@ def cmd_scan(args: argparse.Namespace) -> int:
 def cmd_check_image(args: argparse.Namespace) -> int:
     report = check_image_path(args.image_file)
     if args.sarif:
-        Path(args.sarif).write_text(image_check_to_sarif(report), encoding="utf-8", newline="\n")
+        _write_text_safe(args.sarif, image_check_to_sarif(report))
     if args.junit:
-        Path(args.junit).write_text(image_check_to_junit_xml(report), encoding="utf-8", newline="\n")
+        _write_text_safe(args.junit, image_check_to_junit_xml(report))
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
@@ -291,7 +345,10 @@ def cmd_export_demo(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qnx-ham",
-        description="QNX-HAM Studio CLI: audit, generate, verify, serve, and expose MCP tools for QNX 8.0 HAM/HA-reopen topologies.",
+        description=(
+            "QNX-HAM Studio CLI: audit, scan, check-image, inspect, generate, synthesize, "
+            "check-evidence, run-proof, serve, mcp, and export-demo for QNX OS 8.0."
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -342,7 +399,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--qemu-host", default="127.0.0.1")
     p_srv.add_argument("--qemu-port", type=int, default=5555)
     p_srv.add_argument("--agent-token", default="", help="Optional token for authenticated QNX target TCP agent")
-    p_srv.add_argument("--api-token", default="", help="Optional X-API-Key/Bearer token protecting /api/live/inject")
+    p_srv.add_argument(
+        "--api-token",
+        default="",
+        help="Optional X-API-Key/Bearer token protecting /api/live/*, /api/synthesize, and /mcp",
+    )
     p_srv.add_argument("--repo-root", default=".")
     p_srv.set_defaults(func=cmd_serve)
 

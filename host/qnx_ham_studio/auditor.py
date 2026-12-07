@@ -153,9 +153,15 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         seen_ids.add(ent.id)
         used_repaired_ids.add(rep_ent["id"])
 
-        if ent.name in seen_names and rep_ent["name"] in used_repaired_names:
+        all_orig_names = {e.name for e in spec.entities}
+        if (ent.name in seen_names or rep_ent["name"] in used_repaired_names):
+            counter = 0
             suffix = f"_{idx}"
             new_name = f"{ent.name[: max(1, 64 - len(suffix))]}{suffix}"
+            while new_name in used_repaired_names or new_name in all_orig_names:
+                counter += 1
+                suffix = f"_{idx}_{counter}"
+                new_name = f"{ent.name[: max(1, 64 - len(suffix))]}{suffix}"
             findings.append(
                 AuditFinding(
                     rule_id="HAM005",
@@ -413,10 +419,48 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                     elif desired_mount:
                         claimed_fallbacks.add(target_fb.id)
 
-    # Client rules: HAM006 / HAM011 / HAM012
+    # Client rules: HAM005 (id collision) / HAM006 / HAM011 / HAM012
+    reserved_ids = {"all", "clean", "Makefile", "ham_generated_config", "qnx_ha_client", "launch_qnx_ham"}
+    taken_target_ids = set(used_repaired_ids) | {
+        f"{e.id}_supervisor" for e in spec.entities if e.kind != "fallback" and not e.self_attach
+    }
+    for idx, ent in enumerate(spec.entities):
+        if ent.id in reserved_ids:
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM005",
+                    severity="ERROR",
+                    path=f"entities[{idx}].id",
+                    title="Entity id uses a reserved build/scaffold identifier",
+                    detail=f"Entity id '{ent.id}' collides with reserved Makefile or generated header targets.",
+                    qnx_api_ref="qnx-ham generate Makefile",
+                    suggested_fix=f"Rename entity id to '{ent.id}_svc'.",
+                )
+            )
+            repaired["entities"][idx]["id"] = f"{ent.id}_svc"
+    seen_client_ids: set[str] = set()
     for idx, client in enumerate(spec.clients):
         cpath = f"clients[{idx}] ({client.id})"
         rep_client = repaired["clients"][idx]
+        if client.id in reserved_ids or client.id in taken_target_ids or client.id in seen_client_ids:
+            fixed_cid = f"{client.id[:56]}_cli_{idx}"
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM005",
+                    severity="ERROR",
+                    path=f"{cpath}.id",
+                    title="Client id collides with an entity, another client, or reserved build target",
+                    detail=(
+                        f"Client id '{client.id}' collides with an existing entity/client or reserved "
+                        "Makefile target, which would overwrite generated C11 source files."
+                    ),
+                    qnx_api_ref="qnx-ham generate scaffold namespace",
+                    suggested_fix=f"Rename client id to unique identifier '{fixed_cid}'.",
+                )
+            )
+            rep_client["id"] = fixed_cid
+        seen_client_ids.add(client.id)
+        taken_target_ids.add(rep_client["id"])
         target_ent = entities.get(client.target_entity)
 
         if target_ent is None:

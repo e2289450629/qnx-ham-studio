@@ -42,6 +42,8 @@
     toastHideTimer: null,
     tourDone: new Set(),
     pendingHealAnim: false,
+    authDialogPromise: null,
+    liveAuthDismissed: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -88,12 +90,13 @@
     requestAnimationFrame(() => {
       el.classList.add("is-visible");
     });
+    const durationMs = String(msg || "").length > 55 ? 4200 : 2600;
     showToast._t = setTimeout(() => {
       el.classList.remove("is-visible");
       state.toastHideTimer = setTimeout(() => {
         el.classList.add("hidden");
       }, 210);
-    }, 2500);
+    }, durationMs);
   }
 
   function apiHeaders(includeJson = true) {
@@ -104,13 +107,17 @@
   }
 
   function requestApiTokenDialog() {
-    return new Promise((resolve) => {
+    if (state.authDialogPromise) {
+      return state.authDialogPromise;
+    }
+    state.authDialogPromise = new Promise((resolve) => {
       const dlg = $("auth-dialog");
       const form = $("auth-dialog-form");
       const input = $("auth-token-input");
       const cancelBtn = $("btn-auth-cancel");
       const clearBtn = $("btn-auth-clear");
       if (!dlg || typeof dlg.showModal !== "function") {
+        state.authDialogPromise = null;
         resolve("");
         return;
       }
@@ -124,6 +131,7 @@
         clearBtn.removeEventListener("click", onClear);
         dlg.removeEventListener("close", onClose);
         if (dlg.open) dlg.close();
+        state.authDialogPromise = null;
         resolve(val);
       };
       const onSubmit = (ev) => {
@@ -142,9 +150,12 @@
       cancelBtn.addEventListener("click", onCancel);
       clearBtn.addEventListener("click", onClear);
       dlg.addEventListener("close", onClose);
-      dlg.showModal();
+      if (!dlg.open) {
+        dlg.showModal();
+      }
       input.focus();
     });
+    return state.authDialogPromise;
   }
 
   async function postJsonWithAuth(url, bodyObj) {
@@ -491,6 +502,10 @@
 
   async function killHamEntity(entityName) {
     if (!entityName) return;
+    if (state.staticDemo) {
+      showToast(`Static demo: run \`qnx-ham serve --mode live\` locally to send KILL_ENTITY ${entityName}`);
+      return;
+    }
     if (state.mode !== "live") {
       showToast(`Switch to Live QEMU Target mode to send KILL_ENTITY ${entityName}`);
       return;
@@ -607,7 +622,7 @@
           <text x="${x + 12}" y="${y + 68}" class="svg-node-sub">Conds: ${escapeHtml(trunc(conds, cols > 2 ? 28 : 42))}</text>
           <g class="svg-kill-btn" data-kill-entity="${escapeHtml(ent.name)}">
             <rect x="${x + cardW - 52}" y="${y + 6}" width="44" height="16" rx="3" fill="#E5484D" />
-            <text x="${x + cardW - 30}" y="${y + 17.5}" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="600" fill="#090D13">KILL</text>
+            <text x="${x + cardW - 30}" y="${y + 17.5}" text-anchor="middle" class="svg-badge-txt" font-size="9" fill="#090D13">KILL</text>
           </g>
         </g>`
       );
@@ -698,7 +713,7 @@
       `<rect x="15" y="11" width="770" height="390" rx="6" fill="url(#spec-grid)" opacity="0.55" />`,
       `<path d="M 14 26 L 14 14 L 26 14 M 774 14 L 786 14 L 786 26 M 14 386 L 14 398 L 26 398 M 774 398 L 786 398 L 786 386" fill="none" stroke="#3B4D66" stroke-width="1.4" />`,
       `<text x="30" y="33" class="svg-zone-label">DECLARATIVE TOPOLOGY: ${escapeHtml(trunc((spec.metadata && spec.metadata.name) || "unnamed", 34))} (${escapeHtml((spec.metadata && spec.metadata.target) || "qnx800")})</text>`,
-      `<text x="770" y="33" text-anchor="end" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="${pillColor}">${escapeHtml(pillText)}</text>`,
+      `<text x="770" y="33" text-anchor="end" class="svg-mono-txt" font-size="10" font-weight="500" fill="${pillColor}">${escapeHtml(pillText)}</text>`,
     ];
 
     // Row 1: HAM Daemon + Guardian Mirror
@@ -715,7 +730,7 @@
       `<text x="${(hamX + hamW + gX) / 2}" y="${hamY + 30}" text-anchor="middle" class="svg-edge-label">${guardianOk ? "DCMD_HAM_GUARDATTACH" : "NO GUARDIAN MIRROR"}</text>`,
       `<g class="spec-node-clickable ${healCls(0)}" data-node-id="ham" data-node-kind="ham">
         <rect class="spec-heal-ring" x="${hamX}" y="${hamY}" width="${hamW}" height="${hamH}" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
-        <rect x="${hamX}" y="${hamY}" width="${hamW}" height="${hamH}" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
+        <rect class="spec-node-body" x="${hamX}" y="${hamY}" width="${hamW}" height="${hamH}" rx="7" fill="#131B26" stroke="#18B89A" stroke-width="1.6" />
         <path d="M ${hamX + 1} ${hamY + 7} Q ${hamX + 1} ${hamY + 1} ${hamX + 7} ${hamY + 1} L ${hamX + hamW - 7} ${hamY + 1} Q ${hamX + hamW - 1} ${hamY + 1} ${hamX + hamW - 1} ${hamY + 7} L ${hamX + hamW - 1} ${hamY + 26} L ${hamX + 1} ${hamY + 26} Z" fill="#182231" />
         <circle cx="${hamX + 13}" cy="${hamY + 14}" r="3.1" fill="#18B89A" />
         <text x="${hamX + 22}" y="${hamY + 18}" class="svg-node-title">HAM Daemon (${escapeHtml(trunc((spec.ham && spec.ham.binary) || "/system/bin/ham", 20))})</text>
@@ -724,13 +739,13 @@
       </g>`,
       `<g class="spec-node-clickable ${healCls(0)}" data-node-id="ham.guardian" data-node-kind="guardian">
         <rect class="spec-heal-ring" x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="7" fill="none" stroke="#4DA3FF" stroke-width="2" />
-        <rect x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="7" fill="${gFill}" stroke="${gStroke}" stroke-width="1.6" ${gDash} />
+        <rect class="spec-node-body" x="${gX}" y="${gY}" width="${gW}" height="${gH}" rx="7" fill="${gFill}" stroke="${gStroke}" stroke-width="1.6" ${gDash} />
         <path d="M ${gX + 1} ${gY + 7} Q ${gX + 1} ${gY + 1} ${gX + 7} ${gY + 1} L ${gX + gW - 7} ${gY + 1} Q ${gX + gW - 1} ${gY + 1} ${gX + gW - 1} ${gY + 7} L ${gX + gW - 1} ${gY + 26} L ${gX + 1} ${gY + 26} Z" fill="${gHead}" />
         <circle cx="${gX + 13}" cy="${gY + 14}" r="3.1" fill="${gStroke}" />
         <text x="${gX + 22}" y="${gY + 18}" class="svg-node-title">HAM Guardian Mirror</text>
-        <text x="${gX + 13}" y="${gY + 46}" font-family="var(--font-mono)" font-size="11" font-weight="500" fill="${gStroke}">${guardianOk ? "guardian: true (protected)" : "guardian: false (SPOF!)"}</text>
+        <text x="${gX + 13}" y="${gY + 46}" class="svg-mono-txt" font-size="11" font-weight="500" fill="${gStroke}">${guardianOk ? "guardian: true (protected)" : "guardian: false (SPOF!)"}</text>
         <text x="${gX + 13}" y="${gY + 65}" class="svg-node-sub">${guardianOk ? "Auto-promotes on HAM SIGKILL" : "Fix: enable ham.guardian: true"}</text>
-        ${guardianErrs.length ? `<rect x="${gX + gW - 68}" y="${gY + 6}" width="60" height="16" rx="3" fill="#E5484D" /><text x="${gX + gW - 38}" y="${gY + 17.5}" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="600" fill="#090D13">${escapeHtml(guardianErrs[0].rule_id)}</text>` : ""}
+        ${guardianErrs.length ? `<rect x="${gX + gW - 68}" y="${gY + 6}" width="60" height="16" rx="3" fill="#E5484D" /><text x="${gX + gW - 38}" y="${gY + 17.5}" text-anchor="middle" class="svg-badge-txt" font-size="9" fill="#090D13">${escapeHtml(guardianErrs[0].rule_id)}</text>` : ""}
       </g>`
     );
 
@@ -760,14 +775,14 @@
         `<path class="svg-edge ${hasErr ? "" : "edge-flow-slow"}" d="M ${hamX + 64 + idx * 48} ${hamY + hamH} L ${hamX + 64 + idx * 48} ${rmY - 16} L ${cx} ${rmY - 16} L ${cx} ${rmY - 2}" fill="none" stroke="${stroke}" stroke-width="1.5" ${hasErr ? "" : 'stroke-dasharray="5 4"'} marker-end="url(#${hasErr ? "s-arr-red" : "s-arr-teal"})" />`,
         `<g class="spec-node-clickable ${healCls(1)}" data-node-id="${escapeHtml(rm.id)}" data-node-kind="rm">
           <rect class="spec-heal-ring" x="${x}" y="${rmY}" width="${rmW}" height="${rmH}" rx="7" fill="none" stroke="#18B89A" stroke-width="2" />
-          <rect x="${x}" y="${rmY}" width="${rmW}" height="${rmH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+          <rect class="spec-node-body" x="${x}" y="${rmY}" width="${rmW}" height="${rmH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
           <path d="M ${x + 1} ${rmY + 7} Q ${x + 1} ${rmY + 1} ${x + 7} ${rmY + 1} L ${x + rmW - 7} ${rmY + 1} Q ${x + rmW - 1} ${rmY + 1} ${x + rmW - 1} ${rmY + 7} L ${x + rmW - 1} ${rmY + 26} L ${x + 1} ${rmY + 26} Z" fill="${headFill}" />
           <circle cx="${x + 12}" cy="${rmY + 14}" r="3.1" fill="${stroke}" />
           <text x="${x + 21}" y="${rmY + 18}" class="svg-node-title">${escapeHtml(trunc(rm.id, rmList.length > 2 ? 20 : 32))}</text>
-          <text x="${x + 12}" y="${rmY + 45}" font-family="var(--font-mono)" font-size="10.5" font-weight="500" fill="${stroke}">${escapeHtml(trunc(rm.mount_path || "(no mount)", rmList.length > 2 ? 26 : 42))}</text>
+          <text x="${x + 12}" y="${rmY + 45}" class="svg-mono-txt" font-size="10.5" font-weight="500" fill="${stroke}">${escapeHtml(trunc(rm.mount_path || "(no mount)", rmList.length > 2 ? 26 : 42))}</text>
           <text x="${x + 12}" y="${rmY + 64}" class="svg-node-sub">${escapeHtml(trunc(hbStr, rmList.length > 2 ? 28 : 44))}</text>
           <text x="${x + 12}" y="${rmY + 82}" class="svg-node-sub">${escapeHtml(trunc(budStr, rmList.length > 2 ? 30 : 48))}</text>
-          ${hasErr ? `<rect x="${x + rmW - 64}" y="${rmY + 6}" width="56" height="16" rx="3" fill="#E5484D" /><text x="${x + rmW - 36}" y="${rmY + 17.5}" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="600" fill="#090D13">${escapeHtml(errs[0])}${errs.length > 1 ? "+" : ""}</text>` : ""}
+          ${hasErr ? `<rect x="${x + rmW - 64}" y="${rmY + 6}" width="56" height="16" rx="3" fill="#E5484D" /><text x="${x + rmW - 36}" y="${rmY + 17.5}" text-anchor="middle" class="svg-badge-txt" font-size="9" fill="#090D13">${escapeHtml(errs[0])}${errs.length > 1 ? "+" : ""}</text>` : ""}
         </g>`
       );
     });
@@ -827,13 +842,13 @@
       parts.push(
         `<g class="spec-node-clickable ${healCls(isFb ? 2 : 3)}" data-node-id="${escapeHtml(obj.id)}" data-node-kind="${escapeHtml(item.kind)}">
           <rect class="spec-heal-ring" x="${x}" y="${bY}" width="${bW}" height="${bH}" rx="7" fill="none" stroke="${stroke}" stroke-width="2" />
-          <rect x="${x}" y="${bY}" width="${bW}" height="${bH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />
+          <rect class="spec-node-body" x="${x}" y="${bY}" width="${bW}" height="${bH}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />
           <path d="M ${x + 1} ${bY + 7} Q ${x + 1} ${bY + 1} ${x + 7} ${bY + 1} L ${x + bW - 7} ${bY + 1} Q ${x + bW - 1} ${bY + 1} ${x + bW - 1} ${bY + 7} L ${x + bW - 1} ${bY + 25} L ${x + 1} ${bY + 25} Z" fill="${headFill}" />
           <circle cx="${x + 10}" cy="${bY + 13}" r="2.8" fill="${stroke}" />
-          <text x="${x + 18}" y="${bY + 17}" fill="#E6EDF5" font-family="var(--font-sans)" font-size="${titleSize}" font-weight="600">${escapeHtml(trunc(obj.id, denseBot ? 22 : 30))}</text>
-          <text x="${x + 10}" y="${bY + 46}" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="${stroke}">${escapeHtml(trunc(line1, denseBot ? 24 : 38))}</text>
-          <text x="${x + 10}" y="${bY + 67}" fill="#8498B0" font-family="var(--font-sans)" font-size="${subSize}">${escapeHtml(trunc(line2, denseBot ? 28 : 42))}</text>
-          ${hasErr ? `<rect x="${x + bW - 56}" y="${bY + 5.5}" width="49" height="15" rx="3" fill="#E5484D" /><text x="${x + bW - 31.5}" y="${bY + 16}" text-anchor="middle" font-family="var(--font-mono)" font-size="8.5" font-weight="600" fill="#090D13">${escapeHtml(errs[0])}</text>` : ""}
+          <text x="${x + 18}" y="${bY + 17}" class="svg-sans-txt" fill="#E6EDF5" font-size="${titleSize}" font-weight="600">${escapeHtml(trunc(obj.id, denseBot ? (hasErr ? 14 : 22) : 30))}</text>
+          <text x="${x + 10}" y="${bY + 46}" class="svg-mono-txt" font-size="10" font-weight="500" fill="${stroke}">${escapeHtml(trunc(line1, denseBot ? 24 : 38))}</text>
+          <text x="${x + 10}" y="${bY + 67}" class="svg-sans-txt" fill="#8498B0" font-size="${subSize}">${escapeHtml(trunc(line2, denseBot ? 28 : 42))}</text>
+          ${hasErr ? `<rect x="${x + bW - 60}" y="${bY + 5.5}" width="53" height="15" rx="3" fill="#E5484D" /><text x="${x + bW - 33.5}" y="${bY + 16}" text-anchor="middle" class="svg-badge-txt" font-size="8.5" fill="#090D13">${escapeHtml(errs[0])}${errs.length > 1 ? "+" : ""}</text>` : ""}
         </g>`
       );
     });
@@ -1146,6 +1161,13 @@
       } catch (_) {}
     }
     if (epoch !== state.modeEpoch) return;
+    if (state.mode === "live") {
+      $("ham-tree-meta").textContent = "Live /proc/ham Unavailable";
+      $("ham-tree-box").textContent = "Live QNX 8.0 /proc/ham unavailable (target offline or authentication required).";
+      renderHamEntityControls(null);
+      state.lastHamTreeYaml = "";
+      return;
+    }
     const recordedTree = state.evidence && state.evidence.ham_tree;
     $("ham-tree-meta").textContent = "Recorded QNX 8.0 /proc/ham Tree";
     $("ham-tree-box").textContent = formatHamTreeText(recordedTree);
@@ -1216,7 +1238,7 @@
     });
   }
 
-  function renderTimeline() {
+  function renderTimeline(shouldScroll = false) {
     const container = $("event-stream");
     if (!state.timeline.length) {
       container.innerHTML = '<div class="ev-item"><div class="ev-detail">No recorded timeline events available yet.</div></div>';
@@ -1228,7 +1250,7 @@
         const pillClass = `state-${tone}`;
         const seqPad = String(num(ev.seq, idx + 1)).padStart(2, "0");
         return `
-          <div class="ev-item ev-${tone} ${idx === state.frameIndex ? "is-selected" : ""}" data-idx="${idx}">
+          <div class="ev-item ev-${tone} ${idx === state.frameIndex ? "is-selected" : ""}" data-idx="${idx}" role="button" tabindex="0">
             <div class="ev-head">
               <span class="mono ev-title"><span class="ev-seq">#${seqPad}</span>${escapeHtml(ev.scenario)}</span>
               <span class="state-pill ${pillClass}">${escapeHtml(String(ev.phase || "").toUpperCase())}</span>
@@ -1239,21 +1261,32 @@
       })
       .join("");
 
+    const activateItem = (el) => {
+      stopAutoplay();
+      if (state.mode !== "replay") {
+        setMode("replay");
+      }
+      setCanvasView("runtime");
+      selectReplayFrame(Number(el.dataset.idx), true);
+    };
     container.querySelectorAll(".ev-item").forEach((el) => {
-      el.addEventListener("click", () => {
-        stopAutoplay();
-        setCanvasView("runtime");
-        selectReplayFrame(Number(el.dataset.idx));
+      el.addEventListener("click", () => activateItem(el));
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          activateItem(el);
+        }
       });
     });
 
     const selected = container.querySelector(".ev-item.is-selected");
-    if (selected) {
-      selected.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (selected && shouldScroll) {
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      selected.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
     }
   }
 
-  function selectReplayFrame(index) {
+  function selectReplayFrame(index, shouldScroll = true) {
     if (!state.timeline.length) return;
     state.frameIndex = (index + state.timeline.length) % state.timeline.length;
     const ev = state.timeline[state.frameIndex];
@@ -1261,7 +1294,51 @@
     $("replay-pos").textContent = `Frame ${state.frameIndex + 1} / ${state.timeline.length}`;
     $("replay-detail").textContent = ev.detail;
     renderScrubber();
-    renderTimeline();
+    renderTimeline(shouldScroll);
+  }
+
+  function clearLiveDisplay(statusLabel = "OFFLINE", bannerMsg = "Connecting to live QNX 8.0 QEMU target (:5555)...") {
+    $("meta-ham").textContent = "PID -- | live awaiting target";
+    $("meta-guardian").textContent = "PID -- | live awaiting target";
+    $("meta-rm").textContent = "PID -- | live awaiting target";
+    $("meta-fallback").textContent = "PID -- | live awaiting target";
+    $("meta-client").textContent = "PID -- | FD -- | R-- P--";
+    ["row-ham", "row-guardian", "row-rm", "row-fallback", "row-client"].forEach((id) => {
+      $(id).classList.remove("is-fault", "is-recovering", "is-promoted");
+    });
+    const pillIds = ["pill-ham", "pill-guardian", "pill-rm", "pill-fallback", "pill-client"];
+    pillIds.forEach((id) => {
+      if ($(id)) {
+        $(id).textContent = statusLabel;
+        $(id).className = `state-pill ${statusLabel === "CONNECTING" ? "state-idle" : "state-fault"}`;
+      }
+    });
+    ["led-ham", "led-guardian", "led-rm", "led-fallback", "led-client"].forEach((id) => {
+      setEntityLed(id, statusLabel === "CONNECTING" ? "led-idle" : "led-fault");
+    });
+    $("svg-ham-pid").textContent = `PID: --  |  ${statusLabel}`;
+    $("svg-guard-pid").textContent = `PID: --  |  ${statusLabel}`;
+    $("svg-rm-pid").textContent = `PID: --  |  ${statusLabel}`;
+    if ($("svg-rm-gain")) $("svg-rm-gain").textContent = "/dev/aegis/telemetry (live target required)";
+    $("svg-fb-pid").textContent = `PID: -- (${statusLabel})`;
+    $("svg-cli-pid").textContent = "PID: --  |  FD: --";
+    $("svg-cli-reopen").textContent = "Reopens: -- | Pulses: --";
+    if ($("svg-hygiene-pill")) $("svg-hygiene-pill").textContent = `Live QEMU target: ${statusLabel}`;
+    $("proc-ham-badge").textContent = "/proc/ham --";
+    updateTelemetryHud({
+      kMode: "MODE",
+      kFd: "FD",
+      kPulses: "PULSE",
+      kCb: "SYNC",
+      modeLabel: statusLabel,
+      modeTone: statusLabel === "CONNECTING" ? "idle" : "fault",
+      fdLabel: "--",
+      fdOk: false,
+      pulseLabel: "--",
+      cbLabel: "--",
+    });
+    setTargetLed(statusLabel === "CONNECTING" ? "warn" : "fault");
+    setStageBanner(bannerMsg, statusLabel === "CONNECTING" ? "warn" : "fault");
   }
 
   function stopAutoplay() {
@@ -1292,6 +1369,22 @@
             errDetail = errJson.detail;
           }
         } catch (_) {}
+        if (res.status === 401) {
+          sessionStorage.removeItem("qnx_ham_api_token");
+          clearLiveDisplay("AUTH REQ", errDetail);
+          if (!state.liveAuthDismissed) {
+            const entered = await requestApiTokenDialog();
+            if (epoch !== state.modeEpoch || state.mode !== "live") return;
+            if (entered) {
+              sessionStorage.setItem("qnx_ham_api_token", entered);
+              state.livePollInFlight = false;
+              pollLiveTarget();
+              return;
+            }
+            state.liveAuthDismissed = true;
+          }
+          return;
+        }
         throw new Error(errDetail);
       }
       const st = await res.json();
@@ -1369,10 +1462,9 @@
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (epoch !== state.modeEpoch || state.mode !== "live") return;
-      setTargetLed("fault");
-      setStageBanner(
-        (err && err.message) || "Live QEMU target (:5555) offline - switch to Replay or start QEMU",
-        "fault"
+      clearLiveDisplay(
+        "OFFLINE",
+        (err && err.message) || "Live QEMU target (:5555) offline - switch to Replay or start QEMU"
       );
     } finally {
       if (state.liveAbort === ctrl) state.liveAbort = null;
@@ -1406,8 +1498,10 @@
     }
     if (mode === "live") {
       stopAutoplay();
+      state.liveAuthDismissed = false;
       document.querySelectorAll(".fault-btn").forEach((b) => b.classList.remove("is-active-fault"));
       setCanvasView("runtime");
+      clearLiveDisplay("CONNECTING", "Connecting to live QNX 8.0 QEMU target (:5555)...");
       pollLiveTarget();
       state.liveTimer = setInterval(pollLiveTarget, 1200);
     } else {
@@ -1416,7 +1510,7 @@
       state.lastHamControlsSig = "";
       setTargetLed("ok");
       setCanvasView("runtime");
-      selectReplayFrame(state.frameIndex);
+      selectReplayFrame(state.frameIndex, false);
     }
     refreshHamTreeView();
   }
@@ -1591,23 +1685,33 @@
       for (const topo of state.topologies) {
         if (topo.yaml_text.trim() === trimmed) {
           applyAuditAndScaffoldData(topo.report, topo.spec, topo.files, triggerHeal);
-          return;
+          return true;
         }
         if (topo.repaired && topo.repaired.yaml_text.trim() === trimmed) {
           applyAuditAndScaffoldData(topo.repaired.report, topo.repaired.spec, topo.repaired.files, triggerHeal);
-          return;
+          return true;
         }
+      }
+      const htBundle = state.staticBundle && state.staticBundle.ham_tree_bundle;
+      if (htBundle && htBundle.yaml_text && htBundle.yaml_text.trim() === trimmed) {
+        applyAuditAndScaffoldData(htBundle.report, htBundle.spec, htBundle.files, triggerHeal);
+        return true;
       }
       const presets = (state.staticBundle && state.staticBundle.synth_presets) || {};
       for (const key of Object.keys(presets)) {
         const p = presets[key];
         if (p.yaml && p.yaml.trim() === trimmed) {
           applyAuditAndScaffoldData(p.report, p.spec, p.files, triggerHeal);
-          return;
+          return true;
         }
       }
+      $("audit-verdict").className = "audit-verdict is-fail";
+      $("audit-verdict").textContent = "Static Demo: custom YAML edits require running `qnx-ham serve` locally";
+      $("findings-list").innerHTML =
+        '<div class="finding-item"><div class="finding-title">Precomputed Static Demo Mode</div><div class="finding-meta">Select any bundled topology, Apply Repair Patch, or run `qnx-ham serve` locally for arbitrary YAML edits.</div></div>';
+      $("btn-apply-repair").disabled = true;
       showToast("Online static demo audits bundled topologies and repairs; run `qnx-ham serve` locally for arbitrary YAML edits");
-      return;
+      return false;
     }
 
     try {
@@ -1638,8 +1742,10 @@
       const data = await auditRes.json();
       const files = genRes.ok ? (await genRes.json()).files || {} : null;
       applyAuditAndScaffoldData(data.report, data.spec, files, triggerHeal);
+      return true;
     } catch (err) {
       showToast(`Audit error: ${err.message}`);
+      return false;
     }
   }
 
@@ -1719,10 +1825,19 @@
     if (!sourceText.trim()) return;
 
     if (state.staticDemo) {
-      if (sample && sample.report) {
-        applyScanResult(sample.report, sample.sarif, filename, isImg);
+      const trimmed = sourceText.trim();
+      const matched = items.find((s) => ((isImg ? s.image_text : s.source_text) || "").trim() === trimmed);
+      if (matched && matched.report) {
+        applyScanResult(matched.report, matched.sarif, matched.name || filename, isImg);
       } else {
-        showToast("Select a bundled sample in Static Demo mode, or run `qnx-ham serve` locally for custom scans");
+        state.lastCScanSarif = null;
+        if ($("btn-download-sarif")) $("btn-download-sarif").disabled = true;
+        updateTabBadge("badge-cscan", "?", false);
+        $("cscan-verdict").className = "audit-verdict is-fail";
+        $("cscan-verdict").textContent = "Static Demo: custom edit detected - run `qnx-ham serve` locally for live scanning";
+        $("cscan-findings").innerHTML =
+          '<div class="finding-item"><div class="finding-title">Precomputed Static Demo Mode</div><div class="finding-meta">Switch to a bundled sample above, or run `qnx-ham serve` / `qnx-ham scan` locally to scan arbitrary edits.</div></div>';
+        showToast("Custom edits require local `qnx-ham serve` or `qnx-ham scan`; select a bundled sample to preview");
       }
       return;
     }
@@ -1766,8 +1881,23 @@
   }
 
   function renderProofMatrix(evidence) {
-    const summary = evidence.summary;
+    const summary = evidence && evidence.summary;
     if (!summary) {
+      $("proof-ratio-badge").textContent = "UNAVAILABLE";
+      $("kv-managed").textContent = "--";
+      $("kv-managed").className = "txt-muted";
+      $("kv-baseline").textContent = "--";
+      $("kv-baseline").className = "txt-muted";
+      $("kv-crashes").textContent = "--";
+      $("kv-crashes").className = "txt-muted";
+      $("kv-leaks").textContent = "--";
+      $("kv-leaks").className = "txt-muted";
+      $("proof-meta").textContent = "Evidence bundle unavailable";
+      const shaBadge = $("proof-sha-badge");
+      if (shaBadge) {
+        shaBadge.textContent = "SHA-256 Unavailable";
+        shaBadge.className = "sha-pill mono txt-fault";
+      }
       $("proof-tbody").innerHTML = '<tr><td colspan="4">Run qnx-ham run-proof to populate live QNX 8.0 evidence.</td></tr>';
       return;
     }
@@ -1775,9 +1905,13 @@
     $("target-banner").title = summary.target || "QNX OS 8.0.0 x86_64 (QEMU)";
     $("proof-ratio-badge").textContent = `${summary.total_managed_passed} / ${summary.total_trials} PASS`;
     $("kv-managed").textContent = `${summary.total_managed_passed} / ${summary.total_trials}`;
+    $("kv-managed").className = "txt-ok";
     $("kv-baseline").textContent = `${summary.total_baseline_failed} / ${summary.total_trials}`;
+    $("kv-baseline").className = "txt-fault";
     $("kv-crashes").textContent = String(summary.total_client_crashes || 0);
+    $("kv-crashes").className = "txt-ok";
     $("kv-leaks").textContent = String(summary.total_orphan_leaks || 0);
+    $("kv-leaks").className = "txt-ok";
     $("proof-meta").textContent = `${num(summary.total_managed_passed, 0)}/${num(summary.total_trials, 0)} managed passed`;
     if ($("badge-proof")) {
       $("badge-proof").textContent = String(num(summary.total_managed_passed, 0));
@@ -1871,6 +2005,9 @@
     if (evidence.ham_tree) {
       $("ham-tree-box").textContent = formatHamTreeText(evidence.ham_tree);
       renderHamEntityControls(evidence.ham_tree);
+      if (evidence.ham_tree.exported_yaml) {
+        state.lastHamTreeYaml = evidence.ham_tree.exported_yaml;
+      }
     }
   }
 
@@ -1883,15 +2020,17 @@
     });
 
     if (stepNum === 1) {
+      if (state.mode !== "replay") setMode("replay");
       activateTab("timeline", false);
       setTimelineSubView("events");
       await handleFaultButton("kill_ham_guardian");
-      showToast("Step 1/4: HAM killed via SIGKILL -> Guardian promoted & respawned mirror");
+      showToast("Step 1/4 (Replay): HAM killed via SIGKILL -> Guardian promoted & respawned mirror");
     } else if (stepNum === 2) {
+      if (state.mode !== "replay") setMode("replay");
       activateTab("timeline", false);
       setTimelineSubView("events");
       await handleFaultButton("crash_loop_escalation");
-      showToast("Step 2/4: Sliding-window budget exhausted -> SAFE_FALLBACK hold active");
+      showToast("Step 2/4 (Replay): Sliding-window budget exhausted -> SAFE_FALLBACK hold active");
     } else if (stepNum === 3) {
       const sel = $("topo-select");
       const badIdx = state.topologies.findIndex((t) => t.name === "degraded-spof-bad.yaml");
@@ -1989,14 +2128,19 @@
         else if (ev.key === "End") nextIdx = tabBtns.length - 1;
         if (nextIdx >= 0) {
           ev.preventDefault();
+          ev.stopPropagation();
           tabBtns[nextIdx].focus();
           activateTab(tabBtns[nextIdx].dataset.tab, true);
         }
       });
     });
 
-    // Global keyboard shortcuts (instant, skipped inside inputs/editors)
+    // Global keyboard shortcuts (instant, skipped inside inputs/editors or when a modal dialog is open)
     document.addEventListener("keydown", (ev) => {
+      if (ev.defaultPrevented) return;
+      if (($("shortcuts-dialog") && $("shortcuts-dialog").open) || ($("auth-dialog") && $("auth-dialog").open)) {
+        return;
+      }
       const tag = (ev.target && ev.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || ev.ctrlKey || ev.metaKey || ev.altKey) {
         return;
@@ -2036,7 +2180,11 @@
     }
     if ($("shortcuts-dialog")) {
       $("shortcuts-dialog").addEventListener("click", (ev) => {
-        if (ev.target === $("shortcuts-dialog")) $("shortcuts-dialog").close();
+        const dlg = $("shortcuts-dialog");
+        const r = dlg.getBoundingClientRect();
+        const outside =
+          ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+        if (outside) dlg.close();
       });
     }
     document.querySelectorAll(".tour-pill").forEach((btn) => {
@@ -2048,13 +2196,13 @@
       });
     }
 
-    // Wire static-demo local Blob exports for Report & JUnit
+    // Wire static-demo local Blob exports for Report & JUnit (fall back to static file href if not yet loaded)
     if (state.staticDemo) {
       if ($("btn-export-report")) {
         $("btn-export-report").addEventListener("click", (ev) => {
-          ev.preventDefault();
           const md = state.evidence && state.evidence.report_md;
           if (md) {
+            ev.preventDefault();
             downloadBlobText("qnx-ham-verification-report.md", md, "text/markdown; charset=utf-8");
             showToast("Downloaded QNX 8.0 verification report (.md)");
           }
@@ -2062,9 +2210,9 @@
       }
       if ($("btn-export-junit")) {
         $("btn-export-junit").addEventListener("click", (ev) => {
-          ev.preventDefault();
           const xml = state.evidence && state.evidence.junit_xml;
           if (xml) {
+            ev.preventDefault();
             downloadBlobText("qnx-ham-proof-junit.xml", xml, "application/xml; charset=utf-8");
             showToast("Downloaded CI-ready JUnit XML proof report");
           }
@@ -2125,8 +2273,10 @@
       }
       $("yaml-editor").value = state.lastHamTreeYaml;
       activateTab("auditor", false);
-      await runAuditAndCodegen();
-      showToast("Imported reverse-discovered /proc/ham topology into Auditor");
+      const ok = await runAuditAndCodegen();
+      if (ok) {
+        showToast("Imported reverse-discovered /proc/ham draft topology into Auditor");
+      }
     });
 
     // Wire auditor + repair + synthesizer
@@ -2233,37 +2383,50 @@
     });
 
     // Load topologies, C & IFS samples, and recorded QNX 8.0 evidence (Live API or Zero-Backend Static Demo)
-    if (state.staticDemo) {
-      const bundleRes = await fetch("./demo-data.json");
-      if (bundleRes.ok) {
+    let serverMode = "replay";
+    try {
+      if (state.staticDemo) {
+        const bundleRes = await fetch("./demo-data.json");
+        if (!bundleRes.ok) {
+          throw new Error(`Failed to load demo-data.json (HTTP ${bundleRes.status})`);
+        }
         state.staticBundle = await bundleRes.json();
         state.topologies = state.staticBundle.topologies || [];
         state.cSamples = state.staticBundle.c_samples || [];
         state.imageSamples = state.staticBundle.image_samples || [];
         state.evidence = state.staticBundle.evidence || null;
+      } else {
+        const [healthRes, topoRes, cRes, imgRes, evRes] = await Promise.all([
+          fetch("/api/health"),
+          fetch("/api/topologies"),
+          fetch("/api/examples/c"),
+          fetch("/api/examples/images"),
+          fetch("/api/evidence"),
+        ]);
+        if (healthRes.ok) {
+          const hdata = await healthRes.json();
+          if (hdata && hdata.mode === "live") serverMode = "live";
+        }
+        if (topoRes.ok) {
+          const tdata = await topoRes.json();
+          state.topologies = tdata.topologies || [];
+        }
+        if (cRes.ok) {
+          const cdata = await cRes.json();
+          state.cSamples = cdata.samples || [];
+        }
+        if (imgRes.ok) {
+          const idata = await imgRes.json();
+          state.imageSamples = idata.samples || [];
+        }
+        if (evRes.ok) {
+          state.evidence = await evRes.json();
+        }
       }
-    } else {
-      const [topoRes, cRes, imgRes, evRes] = await Promise.all([
-        fetch("/api/topologies"),
-        fetch("/api/examples/c"),
-        fetch("/api/examples/images"),
-        fetch("/api/evidence"),
-      ]);
-      if (topoRes.ok) {
-        const tdata = await topoRes.json();
-        state.topologies = tdata.topologies || [];
-      }
-      if (cRes.ok) {
-        const cdata = await cRes.json();
-        state.cSamples = cdata.samples || [];
-      }
-      if (imgRes.ok) {
-        const idata = await imgRes.json();
-        state.imageSamples = idata.samples || [];
-      }
-      if (evRes.ok) {
-        state.evidence = await evRes.json();
-      }
+    } catch (err) {
+      setTargetLed("fault");
+      setStageBanner(`Workbench data load error: ${err.message}`, "fault");
+      showToast(`Failed to load workbench data: ${err.message}`);
     }
 
     if (state.topologies.length) {
@@ -2291,8 +2454,14 @@
       state.timeline = state.evidence.timeline || [];
       renderProofMatrix(state.evidence);
       if (state.timeline.length) {
-        selectReplayFrame(0);
+        selectReplayFrame(0, false);
       }
+    } else {
+      renderProofMatrix(null);
+    }
+
+    if (!state.staticDemo && serverMode === "live") {
+      setMode("live");
     }
 
     window.addEventListener("beforeunload", () => {

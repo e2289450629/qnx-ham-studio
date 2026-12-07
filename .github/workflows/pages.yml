@@ -9,7 +9,11 @@ on:
       - "examples/**"
       - "evidence/**"
       - "docs/demo/**"
-      - "host/qnx_ham_studio/static_demo.py"
+      - "docs/assets/devpost-cover.png"
+      - "llms.txt"
+      - "target/include/qnx_ha_client.h"
+      - "target/src/aegis_*.c"
+      - "host/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

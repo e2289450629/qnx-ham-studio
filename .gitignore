@@ -1,6 +1,4 @@
-# Internal / Private / Credentials (NEVER publish)
-GEMINI.md
-HANDOFF.md
+# Credentials & secrets (NEVER publish)
 .env
 .env.*
 *.key
@@ -29,6 +27,8 @@ target/bin/
 # Python / Node / OS / Editor artifacts
 __pycache__/
 *.pyc
+*.egg-info/
+host/build/
 .pytest_cache/
 .venv/
 venv/

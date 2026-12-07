@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from importlib import resources as importlib_resources
 import shlex
 from pathlib import Path
 
 from .schema import ClientConfig, EntityConfig, TopologySpec
+
+_RESERVED_SCAFFOLD_IDS = frozenset({
+    "all",
+    "clean",
+    "Makefile",
+    "ham_generated_config",
+    "qnx_ha_client",
+    "launch_qnx_ham",
+})
 
 
 def _c_escape(text: str) -> str:
@@ -60,11 +70,23 @@ def _resolve_fallback_for_rm(spec: TopologySpec, rm: EntityConfig) -> EntityConf
 
 
 def load_qnx_ha_client_header() -> str:
-    """Return the canonical Apache-2.0 QNX 8.0 qnx_ha_client.h header bundled in this repository."""
-    header_path = Path(__file__).resolve().parents[2] / "target" / "include" / "qnx_ha_client.h"
-    if header_path.is_file():
-        return header_path.read_text(encoding="utf-8")
-    raise FileNotFoundError(f"Canonical qnx_ha_client.h not found at {header_path}")
+    """Return the canonical Apache-2.0 QNX 8.0 qnx_ha_client.h header (editable checkout or installed wheel)."""
+    candidates = [
+        Path(__file__).resolve().parents[2] / "target" / "include" / "qnx_ha_client.h",
+        Path.cwd() / "target" / "include" / "qnx_ha_client.h",
+    ]
+    for header_path in candidates:
+        if header_path.is_file():
+            return header_path.read_text(encoding="utf-8")
+    try:
+        pkg_header = importlib_resources.files("qnx_ham_studio").joinpath("data/qnx_ha_client.h")
+        if pkg_header.is_file():
+            return pkg_header.read_text(encoding="utf-8")
+    except Exception:
+        pass
+    raise FileNotFoundError(
+        "Canonical qnx_ha_client.h not found in target/include/ or packaged qnx_ham_studio/data/."
+    )
 
 
 def generate_config_header(spec: TopologySpec) -> str:
@@ -141,6 +163,31 @@ def generate_resmgr_scaffold(spec: TopologySpec, entity: EntityConfig | None = N
         if rm.recovery.on_abnormal_death
         else 30
     )
+
+    death_action = (
+        rm.recovery.on_abnormal_death.action
+        if rm.recovery.on_abnormal_death
+        else "restart"
+    )
+    if death_action == "notify_only":
+        death_policy_block = """        free_action_hdl(ham_action_log(c_death, "log_notify_only", "CONDDEATH observed (notify_only policy; automatic restart disabled)", 1, 1, 0));"""
+    elif death_action == "execute":
+        death_policy_block = """        free_action_hdl(ham_action_log(c_death, "log_execute_fallback", "CONDDEATH detected; executing fallback immediately", 1, 1, 0));
+        free_action_hdl(ham_action_execute(c_death, "exec_fallback", RM_FALLBACK_BINARY, 0));
+        free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_mount", RM_MOUNT_PATH, 5000, 0));"""
+    else:
+        death_policy_block = """        if (escalate_next) {
+            free_action_hdl(ham_action_log(c_death, "log_escalate", "Sliding-window restart budget exhausted; escalating", 1, 1, 0));
+            free_action_hdl(ham_action_execute(c_death, "exec_fallback", RM_FALLBACK_BINARY, 0));
+            free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_mount", RM_MOUNT_PATH, 5000, 0));
+        } else {
+            ham_action_t *act = ham_action_restart(c_death, "restart_primary", RM_RESTART_CMD, 0);
+            if (act != NULL) {
+                ham_action_fail_execute(act, "fail_exec_fallback", RM_FALLBACK_BINARY, 0);
+                ham_action_handle_free(act);
+            }
+            free_action_hdl(ham_action_waitfor(c_death, "wait_mount", RM_MOUNT_PATH, 5000, 0));
+        }"""
 
     return f"""/*
  * Auto-generated QNX OS 8.0 Self-Healing Resource Manager Scaffold
@@ -226,7 +273,7 @@ static void update_sliding_window_generation(void) {{
         }}
         long long ts_val = 0;
         while (kept_n < 63 && fscanf(fp, "%lld", &ts_val) == 1) {{
-            if (ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)RM_WINDOW_SEC) {{
+            if (ts_val >= 0 && ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)RM_WINDOW_SEC) {{
                 kept[kept_n++] = (int64_t)ts_val;
             }}
         }}
@@ -366,20 +413,10 @@ static int register_with_ham(void) {{
     g_ehdl = ehdl;
 
     int escalate_next = ((int)g_window_starts > RM_MAX_RESTARTS);
+    (void)escalate_next;
     ham_condition_t *c_death = ham_condition(ehdl, CONDDEATH, "on_death", 0);
     if (c_death != NULL) {{
-        if (escalate_next) {{
-            free_action_hdl(ham_action_log(c_death, "log_escalate", "Sliding-window restart budget exhausted; escalating", 1, 1, 0));
-            free_action_hdl(ham_action_execute(c_death, "exec_fallback", RM_FALLBACK_BINARY, 0));
-            free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_mount", RM_MOUNT_PATH, 5000, 0));
-        }} else {{
-            ham_action_t *act = ham_action_restart(c_death, "restart_primary", RM_RESTART_CMD, 0);
-            if (act != NULL) {{
-                ham_action_fail_execute(act, "fail_exec_fallback", RM_FALLBACK_BINARY, 0);
-                ham_action_handle_free(act);
-            }}
-            free_action_hdl(ham_action_waitfor(c_death, "wait_mount", RM_MOUNT_PATH, 5000, 0));
-        }}
+{death_policy_block}
         ham_condition_handle_free(c_death);
     }}
 
@@ -729,6 +766,29 @@ def generate_external_supervisor_scaffold(spec: TopologySpec, ent: EntityConfig)
         if mount_path
         else ""
     )
+    death_action = (
+        ent.recovery.on_abnormal_death.action
+        if ent.recovery.on_abnormal_death
+        else "restart"
+    )
+    if death_action == "notify_only":
+        ext_death_block = """        free_action_hdl(ham_action_log(c_death, "log_notify_only", "CONDDEATH observed on black-box binary (notify_only policy)", 1, 1, 0));\n"""
+    elif death_action == "execute":
+        ext_death_block = (
+            """        free_action_hdl(ham_action_log(c_death, "log_exec_fallback", "CONDDEATH detected on black-box binary; executing fallback", 1, 1, 0));\n"""
+            """        free_action_hdl(ham_action_execute(c_death, "exec_fallback", SUP_FALLBACK_BINARY, 0));\n"""
+            + waitfor_death_block
+        )
+    else:
+        ext_death_block = (
+            """        free_action_hdl(ham_action_log(c_death, "log_death", "CONDDEATH detected on black-box binary; restarting", 1, 1, 0));\n"""
+            """        ham_action_t *act_d = ham_action_restart(c_death, "restart_blackbox", SUP_TARGET_CMD, HREARMAFTERRESTART);\n"""
+            """        if (act_d != NULL) {\n"""
+            """            ham_action_fail_execute(act_d, "fail_exec_fallback", SUP_FALLBACK_BINARY, 0);\n"""
+            """            ham_action_handle_free(act_d);\n"""
+            """        }\n"""
+            + waitfor_death_block
+        )
     return f"""/*
  * Auto-generated QNX OS 8.0 External Black-Box HAM Supervisor (self_attach: false)
  * Topology: {_c_escape(spec.metadata.name)}
@@ -826,16 +886,10 @@ int main(int argc, char **argv) {{
         ham_condition_handle_free(c_abnorm);
     }}
 
-    /* Single deterministic restart + fallback failsafe on CONDDEATH (prevents double-restart race) */
+    /* Single deterministic death recovery policy on CONDDEATH (prevents double-restart race) */
     ham_condition_t *c_death = ham_condition(ehdl, CONDDEATH, "on_death", HREARMAFTERRESTART);
     if (c_death != NULL) {{
-        free_action_hdl(ham_action_log(c_death, "log_death", "CONDDEATH detected on black-box binary; restarting", 1, 1, 0));
-        ham_action_t *act_d = ham_action_restart(c_death, "restart_blackbox", SUP_TARGET_CMD, HREARMAFTERRESTART);
-        if (act_d != NULL) {{
-            ham_action_fail_execute(act_d, "fail_exec_fallback", SUP_FALLBACK_BINARY, 0);
-            ham_action_handle_free(act_d);
-        }}
-{waitfor_death_block}        ham_condition_handle_free(c_death);
+{ext_death_block}        ham_condition_handle_free(c_death);
     }}
 
     ham_entity_handle_free(ehdl);
@@ -858,32 +912,32 @@ def generate_makefile(spec: TopologySpec) -> str:
     clients = list(spec.clients)
     client_ids = [c.id for c in clients] if clients else ["aegis_ctrl_client"]
     all_targets = (
-        [e.id for e in self_rms]
-        + [f"{e.id}_supervisor" for e in ext_ents]
-        + [f.id for f in fbs]
-        + client_ids
+        [f"$(OUT_DIR)/{e.id}" for e in self_rms]
+        + [f"$(OUT_DIR)/{e.id}_supervisor" for e in ext_ents]
+        + [f"$(OUT_DIR)/{f.id}" for f in fbs]
+        + [f"$(OUT_DIR)/{cid}" for cid in client_ids]
     )
 
     rules: list[str] = []
     for rm in self_rms:
         rules.append(
-            f"{rm.id}: {rm.id}.c ham_generated_config.h\n"
+            f"$(OUT_DIR)/{rm.id}: {rm.id}.c ham_generated_config.h | $(OUT_DIR)\n"
             f"\t$(QCC) $(CFLAGS) -o $@ {rm.id}.c $(LDFLAGS) -lham\n"
         )
     for ext in ext_ents:
         sup = f"{ext.id}_supervisor"
         rules.append(
-            f"{sup}: {sup}.c ham_generated_config.h\n"
+            f"$(OUT_DIR)/{sup}: {sup}.c ham_generated_config.h | $(OUT_DIR)\n"
             f"\t$(QCC) $(CFLAGS) -o $@ {sup}.c $(LDFLAGS) -lham\n"
         )
     for fb in fbs:
         rules.append(
-            f"{fb.id}: {fb.id}.c\n"
+            f"$(OUT_DIR)/{fb.id}: {fb.id}.c | $(OUT_DIR)\n"
             f"\t$(QCC) $(CFLAGS) -o $@ {fb.id}.c $(LDFLAGS)\n"
         )
     for cid in client_ids:
         rules.append(
-            f"{cid}: {cid}.c qnx_ha_client.h\n"
+            f"$(OUT_DIR)/{cid}: {cid}.c qnx_ha_client.h | $(OUT_DIR)\n"
             f"\t$(QCC) $(CFLAGS) -o $@ {cid}.c $(LDFLAGS)\n"
         )
 
@@ -897,10 +951,14 @@ def generate_makefile(spec: TopologySpec) -> str:
         "HARDEN_CFLAGS ?= -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -Wformat -Wformat-security\n"
         "HARDEN_LDFLAGS ?= -pie -Wl,-z,relro,-z,now\n"
         "CFLAGS ?= -V$(ARCH) -Wall -Wextra -O2 -std=gnu11 $(HARDEN_CFLAGS)\n"
-        "LDFLAGS ?= $(HARDEN_LDFLAGS)\n\n"
-        f"all: {targets_str}\n\n"
+        "LDFLAGS ?= $(HARDEN_LDFLAGS)\n"
+        "OUT_DIR ?= build/$(ARCH)\n\n"
+        f"BINS = {targets_str}\n\n"
+        ".PHONY: all clean\n\n"
+        "all: $(BINS)\n\n"
+        "$(OUT_DIR):\n\tmkdir -p $(OUT_DIR)\n\n"
         + "\n".join(rules)
-        + f"\nclean:\n\trm -f {targets_str}\n"
+        + "\nclean:\n\trm -rf build\n"
     )
 
 
@@ -958,6 +1016,15 @@ def generate_all_scaffold_files(spec: TopologySpec) -> dict[str, str]:
         if fname in files:
             raise ValueError(f"Generated scaffold filename collision detected: {fname!r}")
         files[fname] = content
+
+    for target_id in (
+        [e.id for e in self_rms]
+        + [f"{e.id}_supervisor" for e in ext_ents]
+        + [f.id for f in fbs]
+        + ([c.id for c in spec.clients] if spec.clients else ["aegis_ctrl_client"])
+    ):
+        if target_id in _RESERVED_SCAFFOLD_IDS:
+            raise ValueError(f"Entity/client id {target_id!r} collides with a reserved Makefile/scaffold target.")
 
     for rm in self_rms:
         _add_file(f"{rm.id}.c", generate_resmgr_scaffold(spec, rm))
