@@ -185,7 +185,7 @@ class QnxQemuSession:
         self.sh(
             "/system/bin/hamctrl -stop 2>/dev/null; sleep 0.4; "
             "slay -f aegis_ctrl_client aegis_sensor_rm aegis_fallback_ctl ham_studio_agent ham 2>/dev/null; "
-            "rm -f /tmp/aegis_restart_state.txt /tmp/aegis_events.jsonl /tmp/aegis_client_status.json /tmp/ham.log"
+            "rm -f /tmp/aegis_restart_state.txt /tmp/aegis_events.jsonl /tmp/aegis_client_status.json /tmp/aegis_pulse_sub.txt /tmp/ham.log"
         )
         time.sleep(0.6)
         if managed:

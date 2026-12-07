@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "proc_ham_mounted": true,
+  "ham_pid": 3411970,
+  "ham_threads": 8,
+  "guardian_pid": 3420180,
+  "guardian_threads": 1,
+  "ham_info": "Ham Pid            : 3411970\nGuardian Pid       : 3420180\nHam Start Time     : 2026/12/07 11:33:59:427191909\nHam Failures       : 0\nGuardian Failures  : 0\nNum Entities       : 1\nNum Conditions     : 2\nNum Actions        : 7\nNum Fail Actions   : 1\nCurrent Verbosity  : 2\nHeartBeat Handling : active\n",
+  "entities": [
+    {
+      "name": "aegis_sensor_rm",
+      "info": "Path            : aegis_sensor_rm\nEntity Pid      : 3424274\nNum conditions  : 2\nEntity type     : ATTACHEDSELF\nStats:\nHeartBeat Period: 1.000000000s\nHB Low Mark     : 1\nHB High Mark    : 2\nHBs Missed      : 0\nHeartBeat State : HEALTHY\nCreated         : 2026/12/07 11:34:00:822675309\nNum Restarts    : 0\n",
+      "conditions": [
+        {
+          "name": "on_death",
+          "actions": [
+            "log_restart",
+            "restart_primary",
+            "wait_primary_dev",
+            "pulse_restarted"
+          ]
+        },
+        {
+          "name": "on_hb_missed_high",
+          "actions": [
+            "log_hb_miss",
+            "kill_frozen_rm",
+            "pulse_hb_miss"
+          ]
+        }
+      ]
+    }
+  ],
+  "entity_count": 1,
+  "exported_yaml": "apiVersion: qnx-ham-studio/v1\nmetadata:\n  name: discovered-qnx8-aegis\n  target: qnx800-x86_64-qemu\n  description: Reverse-discovered from live QNX OS 8.0 /proc/ham (HAM PID 3411970,\n    Guardian PID 3420180).\nham:\n  binary: /system/bin/ham\n  guardian: true\n  verbosity: 2\nentities:\n- id: aegis_sensor_rm\n  name: aegis_sensor_rm\n  kind: resource_manager\n  mount_path: /dev/aegis/telemetry\n  binary: /system/bin/aegis_sensor_rm\n  args:\n  - -p\n  - /dev/aegis/telemetry\n  self_attach: true\n  heartbeat:\n    enabled: true\n    interval_ms: 1000\n    low_missed: 1\n    high_missed: 2\n  recovery:\n    on_abnormal_death:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: true\n      escalate_to: null\n    on_heartbeat_missed:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: true\n      escalate_to: null\nclients:\n- id: aegis_ctrl_client\n  binary: /system/bin/aegis_ctrl_client\n  target_entity: aegis_sensor_rm\n  target_path: /dev/aegis/telemetry\n  use_ha_reopen: true\n  recovery_retries: 10\n  retry_backoff_ms: 250\n  poll_interval_ms: 200\n"
+}

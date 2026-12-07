@@ -1,0 +1,128 @@
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: adas-multi-rm-ha
+  target: qnx800-aarch64le-rpi5
+  description: >-
+    Multi-Resource-Manager automotive ADAS perception and actuation topology
+    with independent HAM supervision, sliding-window escalation, and FD-preserving clients.
+
+ham:
+  binary: /system/bin/ham
+  guardian: true
+  verbosity: 2
+
+entities:
+  - id: radar_sensor_rm
+    name: radar_sensor_rm
+    kind: resource_manager
+    mount_path: /dev/adas/radar
+    binary: /system/bin/radar_sensor_rm
+    args:
+      - "-p"
+      - "/dev/adas/radar"
+      - "-i"
+      - "1000"
+    self_attach: true
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        notify_pulse: true
+        escalate_to: radar_safe_hold
+      on_heartbeat_missed:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        notify_pulse: true
+        escalate_to: radar_safe_hold
+
+  - id: radar_safe_hold
+    name: radar_safe_hold
+    kind: fallback
+    mount_path: /dev/adas/radar
+    binary: /system/bin/radar_safe_hold
+    args:
+      - "-p"
+      - "/dev/adas/radar"
+    self_attach: false
+    heartbeat:
+      enabled: false
+    recovery: {}
+
+  - id: brake_actuator_rm
+    name: brake_actuator_rm
+    kind: resource_manager
+    mount_path: /dev/adas/brake
+    binary: /system/bin/brake_actuator_rm
+    args:
+      - "-p"
+      - "/dev/adas/brake"
+      - "-i"
+      - "1000"
+    self_attach: true
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 20
+        notify_pulse: true
+        escalate_to: brake_safe_stop
+      on_heartbeat_missed:
+        action: restart
+        max_restarts: 2
+        window_sec: 20
+        notify_pulse: true
+        escalate_to: brake_safe_stop
+
+  - id: brake_safe_stop
+    name: brake_safe_stop
+    kind: fallback
+    mount_path: /dev/adas/brake
+    binary: /system/bin/brake_safe_stop
+    args:
+      - "-p"
+      - "/dev/adas/brake"
+    self_attach: false
+    heartbeat:
+      enabled: false
+    recovery: {}
+
+clients:
+  - id: adas_fusion_planner
+    binary: /system/bin/adas_fusion_planner
+    target_entity: radar_sensor_rm
+    target_path: /dev/adas/radar
+    use_ha_reopen: true
+    recovery_retries: 10
+    retry_backoff_ms: 250
+    poll_interval_ms: 200
+
+  - id: brake_safety_monitor
+    binary: /system/bin/brake_safety_monitor
+    target_entity: brake_actuator_rm
+    target_path: /dev/adas/brake
+    use_ha_reopen: true
+    recovery_retries: 10
+    retry_backoff_ms: 250
+    poll_interval_ms: 200
+
+verification:
+  trials_per_scenario: 10
+  scenarios:
+    - sigkill_resmgr
+    - sigsegv_resmgr
+    - heartbeat_deadlock
+    - crash_loop_escalation
+    - kill_ham_guardian
+    - procfs_hygiene_audit

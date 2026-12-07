@@ -4,17 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QNX-HAM Studio - Microkernel High Availability Workbench</title>
-  <meta name="description" content="Declarative High-Availability, Microkernel Self-Healing, and Chaos Verification Workbench for QNX OS 8.0 using native HAM, Guardian mirroring, libham, and FD-preserving dup2 client recovery." />
-  <meta name="keywords" content="QNX OS 8.0, High Availability Manager, HAM, Guardian, libham, Resource Manager, microkernel self-healing, chaos verification, SPOF auditor, MCP, A2A" />
+  <meta name="description" content="Declarative High-Availability, Microkernel Self-Healing, C/C++ HAM Scanner, /proc/ham Introspection, and Chaos Verification Workbench for QNX OS 8.0 using native HAM, Guardian mirroring, microkernel pulses, and thread-safe dup2 client recovery." />
+  <meta name="keywords" content="QNX OS 8.0, High Availability Manager, HAM, Guardian, libham, Resource Manager, microkernel self-healing, chaos verification, SPOF auditor, C scanner, MCP, A2A" />
   <meta name="robots" content="index, follow" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="QNX-HAM Studio" />
   <meta property="og:title" content="QNX-HAM Studio - QNX OS 8.0 Microkernel High Availability Workbench" />
-  <meta property="og:description" content="Audit declarative ha-topology.yaml specs against 12 QNX 8.0 rules, generate hardened C11 scaffolds, and verify 60-trial microkernel fault recovery in QEMU." />
+  <meta property="og:description" content="Audit declarative ha-topology.yaml specs, scan QNX C/C++ drivers, introspect /proc/ham live, generate multi-entity C11 scaffolds, and verify 60-trial microkernel fault recovery in QEMU." />
   <meta property="og:image" content="/og-preview.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="QNX-HAM Studio - QNX OS 8.0 High Availability Workbench" />
-  <meta name="twitter:description" content="Self-healing QNX OS 8.0 Resource Managers with HAM Guardian mirroring, bounded fallback escalation, and zero-crash dup2 client recovery." />
+  <meta name="twitter:description" content="Self-healing QNX OS 8.0 Resource Managers with HAM Guardian mirroring, native microkernel pulses, C anti-pattern scanning, and zero-crash dup2 client recovery." />
   <meta name="twitter:image" content="/og-preview.png" />
   <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Machine-Readable Guide" />
@@ -31,10 +31,10 @@
         "name": "QNX-HAM Studio",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "QNX OS 8.0, Linux, Windows, macOS",
-        "softwareVersion": "1.0.0",
+        "softwareVersion": "1.1.0",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "url": "https://github.com/e2289450629/qnx-ham-studio",
-        "description": "Declarative High-Availability, Microkernel Self-Healing, and Chaos Verification Workbench for QNX OS 8.0 featuring a 12-rule SPOF auditor, hardened C11 code generator, MCP/A2A agent discovery, and 60-trial QEMU proof verification."
+        "description": "Declarative High-Availability, Microkernel Self-Healing, QNX C/C++ HAM Anti-Pattern Scanner, /proc/ham Introspection, and Chaos Verification Workbench for QNX OS 8.0."
       },
       {
         "@type": "FAQPage",
@@ -44,7 +44,7 @@
             "name": "How does QNX-HAM Studio recover clients on QNX OS 8.0 without legacy libha?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "QNX SDP 8.0 ships native ham and libham without legacy QNX 7.1 libha. QNX-HAM Studio includes the Apache-2.0 header-only library qnx_ha_client.h, which reopens the Resource Manager path and uses dup2() onto the original descriptor slot so clients stay alive with zero FD leaks."
+              "text": "QNX SDP 8.0 ships native ham and libham without legacy QNX 7.1 libha. QNX-HAM Studio includes the Apache-2.0 header-only library qnx_ha_client.h, providing thread-safe open()+dup2() FD-preserving recovery, ha_attach-style post-recovery callbacks, and wrappers for devctl(), read(), write(), and MsgSend()."
             }
           },
           {
@@ -52,7 +52,7 @@
             "name": "What happens when QNX HAM itself is terminated with SIGKILL?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "QNX HAM mirrors its state to a Guardian process via DCMD_HAM_GUARDATTACH. When SIGKILL terminates the primary HAM daemon, the Guardian promotes itself into the new HAM daemon, spawns a fresh Guardian mirror, and preserves all Resource Manager recovery policies."
+              "text": "QNX HAM mirrors its state to a Guardian process via DCMD_HAM_GUARDATTACH. When SIGKILL terminates the primary HAM daemon, the Guardian promotes itself into the new HAM daemon, spawns a fresh Guardian mirror, and preserves all Resource Manager recovery policies and native microkernel pulse notifications."
             }
           }
         ]
@@ -73,7 +73,7 @@
           </svg>
           <span class="brand-name">QNX-HAM Studio</span>
         </div>
-        <span class="target-tag" id="target-banner">QNX OS 8.0.0 x86_64 (QEMU)</span>
+        <span class="target-tag" id="target-banner">QNX 8.0.0 x86_64 (QEMU)</span>
       </div>
 
       <div class="topbar-center" role="group" aria-label="Execution mode">
@@ -144,7 +144,7 @@
               <span class="entity-name mono">aegis_ctrl_client</span>
               <span class="state-pill state-ok" id="pill-client">CONNECTED</span>
             </div>
-            <div class="entity-meta mono" id="meta-client">PID - | FD 3 -> 3 | Reopens: 0</div>
+            <div class="entity-meta mono" id="meta-client">PID - | FD 3 -&gt; 3 | Reopens: 0</div>
           </div>
         </div>
 
@@ -166,14 +166,21 @@
         </section>
       </aside>
 
-      <!-- Center Workspace: Schematic Microkernel Topology + Chaos Trigger Bar -->
+      <!-- Center Workspace: Dynamic Microkernel Topology + Chaos Trigger Bar -->
       <section class="stage" aria-label="Microkernel topology and fault injection">
         <div class="pane-head">
-          <h1 class="stage-title">Microkernel Self-Healing Topology</h1>
-          <div class="stage-status mono" id="stage-banner">State: Healthy primary telemetry</div>
+          <div class="stage-head-left">
+            <h1 class="stage-title" id="stage-title">Microkernel Topology</h1>
+            <div class="view-switch" role="group" aria-label="Topology canvas view">
+              <button type="button" class="mini-seg is-active" id="btn-canvas-runtime">Runtime</button>
+              <button type="button" class="mini-seg" id="btn-canvas-spec">YAML Graph</button>
+            </div>
+          </div>
+          <div class="stage-status mono" id="stage-banner">Healthy QNX 8.0 primary telemetry</div>
         </div>
 
         <div class="topology-wrap">
+          <!-- Runtime Microkernel SVG (Live QEMU / Recorded Replay) -->
           <svg id="topology-svg" viewBox="0 0 760 404" role="img" aria-label="QNX 8.0 HAM Guardian, Resource Manager, and HA Client topology schematic">
             <defs>
               <pattern id="grid-dots" width="16" height="16" patternUnits="userSpaceOnUse">
@@ -188,6 +195,9 @@
               <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#E5A00D" />
               </marker>
+              <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#E5484D" />
+              </marker>
               <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="#465870" />
               </marker>
@@ -196,23 +206,28 @@
             <!-- Structural QNX Microkernel Boundary -->
             <rect x="18" y="14" width="724" height="376" rx="6" fill="#0F141C" stroke="#253041" stroke-width="1" />
             <rect x="19" y="15" width="722" height="374" rx="5" fill="url(#grid-dots)" opacity="0.55" />
-            <text x="32" y="36" class="svg-zone-label">QNX OS 8.0 MICROKERNEL ADDRESS-SPACE ISOLATION (procnto-smp-instr)</text>
+            <text x="32" y="36" class="svg-zone-label">QNX OS 8.0 MICROKERNEL ISOLATION (procnto-smp-instr)</text>
             <text x="728" y="36" text-anchor="end" class="svg-zone-pill" id="svg-hygiene-pill">FD 3 -&gt; 3 (4 open) | 0 Crashes | 0 Leaks</text>
 
-            <!-- Directed Links (zero box crossings, zero label collisions) -->
+            <!-- Directed Links -->
             <line id="edge-ham-guard" x1="252" y1="106" x2="486" y2="106" stroke="#4DA3FF" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr-blue)" marker-start="url(#arr-blue)" />
             <text x="369" y="95" text-anchor="middle" class="svg-edge-label">DCMD_HAM_GUARDATTACH / Death Pulse</text>
 
             <line id="edge-ham-rm" x1="150" y1="148" x2="150" y2="218" stroke="#18B89A" stroke-width="1.8" marker-end="url(#arr-teal)" />
-            <text x="140" y="180" text-anchor="end" class="svg-edge-label">ham_heartbeat()</text>
-            <text x="140" y="194" text-anchor="end" class="svg-edge-label">CONDDEATH</text>
+            <text x="140" y="178" text-anchor="end" class="svg-edge-label">ham_heartbeat()</text>
+            <text x="140" y="192" text-anchor="end" class="svg-edge-label">CONDDEATH</text>
 
             <line id="edge-ham-fb" x1="252" y1="138" x2="368" y2="218" stroke="#465870" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arr-muted)" />
-            <text x="325" y="172" class="svg-edge-label">ham_action_execute()</text>
+            <text x="320" y="170" class="svg-edge-label">ham_action_execute()</text>
 
-            <!-- Primary IPC orthogonal under-bus (cleanly clears aegis_fallback_ctl) -->
+            <!-- Native QNX Microkernel Pulse Notification Arc (HAM -> Client ChannelCreate) -->
+            <path id="edge-ham-pulse" d="M 252 124 L 460 124 L 607 182 L 607 216" fill="none" stroke="#4DA3FF" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr-blue)" />
+            <rect x="448" y="156" width="152" height="17" rx="3" fill="#0F141C" />
+            <text x="524" y="168" text-anchor="middle" class="svg-edge-label" id="svg-pulse-edge">ham_action_notify_pulse()</text>
+
+            <!-- Primary IPC orthogonal under-bus -->
             <path id="edge-rm-client" d="M 153 326 L 153 360 L 607 360 L 607 328" fill="none" stroke="#18B89A" stroke-width="1.8" marker-end="url(#arr-teal)" />
-            <rect x="282" y="349" width="196" height="19" rx="3" fill="#0F141C" />
+            <rect x="276" y="349" width="208" height="19" rx="3" fill="#0F141C" />
             <text x="380" y="362" text-anchor="middle" class="svg-edge-label">devctl(/dev/aegis/telemetry) IPC</text>
 
             <!-- Direct fallback failover bus -->
@@ -238,8 +253,8 @@
             <g class="svg-node" id="node-rm">
               <rect x="44" y="220" width="218" height="106" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
               <text x="58" y="244" class="svg-node-title">aegis_sensor_rm</text>
-              <text x="58" y="264" class="svg-node-mono" id="svg-rm-pid">PID: -  |  Gen: 1</text>
-              <text x="58" y="284" class="svg-node-mono">/dev/aegis/telemetry</text>
+              <text x="58" y="264" class="svg-node-mono" id="svg-rm-pid">PID: -  |  Active</text>
+              <text x="58" y="284" class="svg-node-mono" style="font-size:10px" id="svg-rm-gain">/dev/aegis/telemetry (Gain 250)</text>
               <text x="58" y="304" class="svg-node-sub" id="svg-rm-sub">resmgr_attach + ham_attach_self</text>
             </g>
 
@@ -257,10 +272,13 @@
               <rect x="498" y="220" width="218" height="106" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
               <text x="512" y="244" class="svg-node-title">aegis_ctrl_client</text>
               <text x="512" y="264" class="svg-node-mono" id="svg-cli-pid">PID: -  |  FD: 3 -&gt; 3</text>
-              <text x="512" y="284" class="svg-node-mono" id="svg-cli-reopen">Reopens: 0 | Crashes: 0</text>
-              <text x="512" y="304" class="svg-node-sub">qnx_ha_reopen(dup2) protected</text>
+              <text x="512" y="284" class="svg-node-mono" id="svg-cli-reopen">Reopens: 0 | Pulses: 0</text>
+              <text x="512" y="304" class="svg-node-sub" id="svg-cli-sub">qnx_ha_client.h (dup2 + CB)</text>
             </g>
           </svg>
+
+          <!-- Dynamic Declarative YAML Architecture Graph (Renders ANY multi-RM YAML + SPOF badges live) -->
+          <svg id="spec-svg" class="hidden" viewBox="0 0 760 404" role="img" aria-label="Dynamic YAML HA topology and inline SPOF audit diagram"></svg>
         </div>
 
         <!-- Fault Injection Control Strip -->
@@ -272,7 +290,7 @@
           <div class="chaos-grid">
             <button type="button" class="fault-btn" data-fault="sigkill_resmgr">
               <span class="fault-name">Kill RM (SIGKILL)</span>
-              <span class="fault-sub mono">CONDDEATH -> restart</span>
+              <span class="fault-sub mono">CONDDEATH -&gt; restart</span>
             </button>
             <button type="button" class="fault-btn" data-fault="sigsegv_resmgr">
               <span class="fault-name">Crash RM (SIGSEGV)</span>
@@ -307,31 +325,42 @@
         </div>
       </section>
 
-      <!-- Right Inspector (4 Tabbed Engineering Panels) -->
+      <!-- Right Inspector (5 Tabbed Engineering Panels) -->
       <aside class="inspector" aria-label="Engineering inspector">
         <div class="tab-bar" role="tablist">
           <button type="button" role="tab" aria-selected="true" class="tab-btn is-active" data-tab="timeline">Timeline</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="auditor">SPOF Auditor</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="scaffold">C11 Code</button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="proof">60-Trial Proof</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="auditor">Auditor</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="cscan">C Scan</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="scaffold">C11</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="proof">Proof</button>
         </div>
 
-        <!-- Tab 1: Timeline & HAM Daemon Log -->
+        <!-- Tab 1: Timeline, /tmp/ham.log & Live /proc/ham Introspection -->
         <div class="tab-panel is-active" id="tab-timeline" role="tabpanel">
           <div class="panel-toolbar">
-            <span class="mono-meta">QNX 8.0 Recovery Events</span>
-            <button type="button" class="mini-btn" id="btn-toggle-hamlog">View /tmp/ham.log</button>
+            <span class="mono-meta" id="timeline-view-label">QNX 8.0 Recovery Events</span>
+            <div class="btn-group">
+              <button type="button" class="mini-btn" id="btn-toggle-hamlog">/tmp/ham.log</button>
+              <button type="button" class="mini-btn" id="btn-toggle-hamtree">/proc/ham</button>
+            </div>
           </div>
           <div class="event-stream" id="event-stream" aria-live="polite"></div>
           <pre class="code-box hidden" id="ham-log-box"></pre>
+          <div class="ham-tree-panel hidden" id="ham-tree-panel">
+            <div class="panel-toolbar">
+              <span class="mono-meta" id="ham-tree-meta">/proc/ham Virtual Filesystem</span>
+              <button type="button" class="mini-btn mini-accent" id="btn-export-ham-yaml">Import to Auditor</button>
+            </div>
+            <pre class="code-box" id="ham-tree-box"></pre>
+          </div>
         </div>
 
-        <!-- Tab 2: Declarative YAML SPOF Auditor & Synthesizer -->
+        <!-- Tab 2: Declarative YAML SPOF Auditor & Smart Synthesizer -->
         <div class="tab-panel" id="tab-auditor" role="tabpanel">
           <div class="synth-box">
             <label for="synth-input" class="field-label">Synthesize QNX 8.0 Topology</label>
             <div class="synth-row">
-              <input id="synth-input" type="text" class="text-input" placeholder="e.g. Medical infusion pump sensor with safe hold" />
+              <input id="synth-input" type="text" class="text-input" placeholder="e.g. UAV imu and gimbal with 3 restarts 20s window" />
               <button type="button" class="action-btn action-primary" id="btn-synthesize">Generate</button>
             </div>
           </div>
@@ -349,7 +378,19 @@
           <pre class="code-box diff-box hidden" id="diff-box"></pre>
         </div>
 
-        <!-- Tab 3: Generated C11 Scaffold Preview -->
+        <!-- Tab 3: Static QNX 8.0 C/C++ HAM Anti-Pattern Scanner -->
+        <div class="tab-panel" id="tab-cscan" role="tabpanel">
+          <div class="panel-toolbar">
+            <label class="sr-only" for="cscan-sample-select">C/C++ Sample</label>
+            <select id="cscan-sample-select" class="select-ctrl"></select>
+            <button type="button" class="mini-btn mini-accent" id="btn-run-cscan">Scan C Source</button>
+          </div>
+          <textarea id="cscan-editor" class="yaml-editor mono" spellcheck="false" placeholder="Paste QNX 8.0 C/C++ Resource Manager or HA client source..."></textarea>
+          <div class="audit-verdict" id="cscan-verdict"></div>
+          <div class="findings-list" id="cscan-findings"></div>
+        </div>
+
+        <!-- Tab 4: Generated Multi-Entity C11 Scaffold Preview -->
         <div class="tab-panel" id="tab-scaffold" role="tabpanel">
           <div class="panel-toolbar">
             <label class="sr-only" for="scaffold-file-select">Generated file</label>
@@ -359,7 +400,7 @@
           <pre class="code-box full-code" id="scaffold-code"></pre>
         </div>
 
-        <!-- Tab 4: 60-Trial QNX 8.0 Proof Matrix -->
+        <!-- Tab 5: 60-Trial QNX 8.0 Proof Matrix & Hardening Checks -->
         <div class="tab-panel" id="tab-proof" role="tabpanel">
           <div class="panel-toolbar">
             <span class="mono-meta" id="proof-meta">Real QNX 8.0 QEMU Capture</span>
@@ -370,14 +411,15 @@
               <thead>
                 <tr>
                   <th>Scenario</th>
-                  <th>Unguarded</th>
-                  <th>HAM Managed</th>
-                  <th>Crashes</th>
+                  <th>Baseline</th>
+                  <th>Managed</th>
+                  <th>Crash</th>
                 </tr>
               </thead>
               <tbody id="proof-tbody"></tbody>
             </table>
           </div>
+          <div class="checks-grid mono" id="hardening-checks-grid"></div>
           <div class="manifest-head">Evidence Manifest (SHA256SUMS.txt)</div>
           <pre class="code-box manifest-box" id="manifest-box"></pre>
         </div>

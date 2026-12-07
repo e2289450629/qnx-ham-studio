@@ -17,13 +17,9 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
 from .auditor import audit_topology
-from .codegen import (
-    generate_client_scaffold,
-    generate_config_header,
-    generate_launch_script,
-    generate_makefile,
-    generate_resmgr_scaffold,
-)
+from .c_scanner import scan_c_text
+from .codegen import generate_all_scaffold_files
+from .ham_inspector import ham_tree_to_topology_yaml
 from .mcp_server import handle_mcp_request
 from .reports import audit_to_junit_xml, proof_to_junit_xml, proof_to_markdown, verify_sha256_manifest
 from .schema import load_topology_text
@@ -67,6 +63,11 @@ class SynthesizeRequest(BaseModel):
 
 class InjectRequest(BaseModel):
     action: str = Field(..., min_length=1, max_length=32)
+
+
+class ScanCRequest(BaseModel):
+    source_text: str = Field(..., min_length=1, max_length=131_072)
+    filename: str = Field(default="driver.c", min_length=1, max_length=128)
 
 
 def _send_live_agent_cmd(host: str, port: int, cmd: str, agent_token: str = "", timeout: float = 4.0) -> dict[str, Any]:
@@ -274,6 +275,13 @@ def create_app(
                     "examples": ["Medical infusion pump sensor with safe hold fallback"],
                 },
                 {
+                    "id": "scan_c_source",
+                    "name": "QNX 8.0 C/C++ HAM Anti-Pattern Scanner",
+                    "description": "Scans real QNX C/C++ source code against 8 rules (QNXC001-QNXC008: HAMHBEATMIN, _IO_STAT/EEXIST deadlock, CONDHBEATMISSEDHIGH SIGKILL, legacy libha).",
+                    "tags": ["qnx", "c11", "static-analysis", "libham", "migration"],
+                    "examples": ["Scan examples/flawed_lidar_driver.c for QNX 8.0 HAM bugs"],
+                },
+                {
                     "id": "inspect_proof_evidence",
                     "name": "QNX 8.0 60-Trial Proof & SHA-256 Evidence Inspector",
                     "description": "Retrieves Section 4.6(i)-compliant functional verification results and SHA-256 integrity status.",
@@ -338,10 +346,11 @@ def create_app(
         return {
             "report": report.to_dict(),
             "advice": advice,
+            "spec": spec.model_dump(),
             "junit_xml": audit_to_junit_xml(report),
         }
 
-    @app.post("/api/generate", tags=["Topologies"], summary="Generate hardened QNX 8.0 C11 scaffold and Makefile")
+    @app.post("/api/generate", tags=["Topologies"], summary="Generate hardened multi-entity QNX 8.0 C11 scaffold and Makefile")
     def api_generate(req: AuditRequest) -> dict[str, Any]:
         try:
             spec = load_topology_text(req.yaml_text)
@@ -349,18 +358,31 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"Invalid YAML topology: {exc}") from exc
         if not spec.entities:
             raise HTTPException(status_code=400, detail="Invalid YAML topology: entities list must not be empty.")
-        rm_id = next((e.id for e in spec.entities if e.kind == "resource_manager"), spec.entities[0].id)
-        cli_id = spec.clients[0].id if spec.clients else "aegis_ctrl_client"
         return {
             "topology": spec.metadata.name,
-            "files": {
-                "ham_generated_config.h": generate_config_header(spec),
-                f"{rm_id}.c": generate_resmgr_scaffold(spec),
-                f"{cli_id}.c": generate_client_scaffold(spec),
-                "Makefile": generate_makefile(spec),
-                "launch_qnx_ham.sh": generate_launch_script(spec),
-            },
+            "files": generate_all_scaffold_files(spec),
         }
+
+    @app.get("/api/examples/c", tags=["C Scanner"], summary="List bundled QNX 8.0 C11 samples for the static scanner")
+    def api_list_c_examples() -> dict[str, Any]:
+        samples: list[dict[str, str]] = []
+        candidates = [
+            ("examples/flawed_lidar_driver.c", root / "examples" / "flawed_lidar_driver.c"),
+            ("target/src/aegis_sensor_rm.c", root / "target" / "src" / "aegis_sensor_rm.c"),
+            ("target/src/aegis_ctrl_client.c", root / "target" / "src" / "aegis_ctrl_client.c"),
+        ]
+        for label, fpath in candidates:
+            if fpath.is_file():
+                samples.append({"name": label, "source_text": fpath.read_text(encoding="utf-8", errors="replace")})
+        return {"samples": samples}
+
+    @app.post("/api/scan-c", tags=["C Scanner"], summary="Static-scan real QNX C/C++ source for HAM/ResMgr anti-patterns")
+    def api_scan_c(req: ScanCRequest) -> dict[str, Any]:
+        try:
+            report = scan_c_text(req.source_text, filename=req.filename)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid C source scan request: {exc}") from exc
+        return {"report": report.to_dict()}
 
     @app.post("/api/synthesize", tags=["Topologies"], summary="Synthesize a validated QNX 8.0 HA topology from natural language")
     def api_synthesize(req: SynthesizeRequest, request: Request) -> dict[str, Any]:
@@ -383,11 +405,13 @@ def create_app(
             if (evidence_dir / "SHA256SUMS.txt").exists()
             else ""
         )
+        ham_tree = _load_json_safe(evidence_dir / "ham_tree.json", None)
         sha_ok, sha_errors = verify_sha256_manifest(evidence_dir)
         return {
             "summary": summary,
             "timeline": timeline,
             "ham_log": ham_log,
+            "ham_tree": ham_tree,
             "sha256_manifest": manifest,
             "sha256_verified": sha_ok,
             "sha256_errors": sha_errors,
@@ -428,6 +452,21 @@ def create_app(
             status_code = 401 if err == "unauthorized" else 502
             raise HTTPException(status_code=status_code, detail=f"QNX target agent error: {err}")
         return res
+
+    @app.get("/api/live/ham-tree", tags=["Live Target"], summary="Introspect live QNX 8.0 /proc/ham tree and reverse-export YAML")
+    def api_live_ham_tree() -> dict[str, Any]:
+        try:
+            tree = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "INSPECT_HAM", state["agent_token"])
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Live QNX QEMU target unreachable: {exc}") from exc
+        if tree.get("ok") is False:
+            err = tree.get("error", "inspect_ham_error")
+            status_code = 401 if err == "unauthorized" else 502
+            raise HTTPException(status_code=status_code, detail=f"QNX target agent error: {err}")
+        return {
+            "tree": tree,
+            "exported_yaml": ham_tree_to_topology_yaml(tree),
+        }
 
     @app.post("/api/live/inject", tags=["Live Target"], summary="Dispatch an authenticated chaos fault command to the live QNX 8.0 target")
     def api_live_inject(req: InjectRequest, request: Request) -> dict[str, Any]:

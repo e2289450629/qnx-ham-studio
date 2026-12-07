@@ -236,7 +236,9 @@ def test_codegen_emits_hardened_qnx_c11_and_makefile(tmp_path: Path) -> None:
 
     assert set(written.keys()) == {
         "ham_generated_config.h",
+        "qnx_ha_client.h",
         "aegis_sensor_rm.c",
+        "aegis_fallback_ctl.c",
         "aegis_ctrl_client.c",
         "Makefile",
         "launch_qnx_ham.sh",
@@ -249,31 +251,109 @@ def test_codegen_emits_hardened_qnx_c11_and_makefile(tmp_path: Path) -> None:
     assert "resmgr_attach(" in rm_src
     assert "MsgReply(" in rm_src
     assert "procmgr_ability(" in rm_src
-    assert "HAM_FALLBACK_BINARY" in rm_src
-    assert "HAM_MAX_RESTARTS" in rm_src
+    assert "CLOCK_MONOTONIC" in rm_src
+    assert "RM_FALLBACK_BINARY" in rm_src
+    assert "RM_MAX_RESTARTS" in rm_src
+
+    fb_src = written["aegis_fallback_ctl.c"].read_text(encoding="utf-8")
+    assert "SAFE_FALLBACK" in fb_src
+    assert "procmgr_ability(" in fb_src
 
     client_src = written["aegis_ctrl_client.c"].read_text(encoding="utf-8")
-    assert "qnx_ha_reopen_fd(" in client_src
-    assert "dup2(" in client_src
+    assert '#include "qnx_ha_client.h"' in client_src
+    assert "qnx_ha_set_recovery_cb(" in client_src
+    assert "qnx_ha_read(" in client_src
 
     makefile = written["Makefile"].read_text(encoding="utf-8")
     assert "-lham" in makefile
+    assert "aegis_fallback_ctl:" in makefile
     assert "-fstack-protector-strong" in makefile
     assert "-Wl,-z,relro,-z,now" in makefile
 
+    # Multi-entity ADAS topology emits all RMs, fallbacks, and HA clients cleanly
+    multi_dir = tmp_path / "multi"
+    multi_spec = load_topology(REPO_ROOT / "topologies" / "adas-multi-rm-ha.yaml")
+    multi_written = write_scaffold(multi_spec, multi_dir)
+    for expected in (
+        "radar_sensor_rm.c",
+        "brake_actuator_rm.c",
+        "radar_safe_hold.c",
+        "brake_safe_stop.c",
+        "adas_fusion_planner.c",
+        "brake_safety_monitor.c",
+        "qnx_ha_client.h",
+        "Makefile",
+    ):
+        assert expected in multi_written
 
-def test_offline_advisor_synthesizes_clean_domain_topologies() -> None:
-    for prompt, expected_mount in [
-        ("Medical surgical pump vitals monitor", "/dev/med/vitals_rm"),
-        ("Automotive ADAS radar brake perception", "/dev/adas/radar_rm"),
-        ("Factory robotics joint controller", "/dev/robot/joint_ctrl"),
+
+def test_offline_advisor_synthesizes_custom_multi_domain_topologies() -> None:
+    for prompt, expected_substr in [
+        ("Medical surgical pump vitals monitor", "/dev/med/"),
+        ("Automotive ADAS radar brake perception", "/dev/adas/radar"),
+        ("UAV drone imu and gimbal with 3 restarts 20s window 250ms heartbeat", "/dev/aero/imu"),
     ]:
         res = synthesize_topology_from_prompt(prompt)
         assert res["audit"]["passed"] is True
         assert res["audit"]["error_count"] == 0
-        assert expected_mount in res["yaml"]
+        assert expected_substr in res["yaml"]
         assert "--safe-mode" not in res["yaml"]
         assert "/system/bin/ham" in res["yaml"]
+
+    # Verify custom parameter extraction & QNX 8.0 HAMHBEATMIN clamping
+    uav = synthesize_topology_from_prompt("UAV imu and gimbal with 3 restarts 20s window 250ms heartbeat on rpi5")
+    assert "imu_rm" in uav["yaml"] and "gimbal_rm" in uav["yaml"]
+    assert "max_restarts: 3" in uav["yaml"]
+    assert "window_sec: 20" in uav["yaml"]
+    assert "interval_ms: 1000" in uav["yaml"]
+    assert "aarch64le" in uav["yaml"]
+
+
+def test_c_scanner_passes_target_suite_and_catches_flawed_driver() -> None:
+    from qnx_ham_studio.c_scanner import scan_c_path
+
+    clean = scan_c_path(REPO_ROOT / "target" / "src")
+    assert clean.passed is True
+    assert clean.error_count == 0
+    assert clean.warning_count == 0
+    assert clean.files_scanned == 4
+
+    flawed = scan_c_path(REPO_ROOT / "examples" / "flawed_lidar_driver.c")
+    assert flawed.passed is False
+    found_rules = {f.rule_id for f in flawed.findings}
+    for expected in ("QNXC001", "QNXC002", "QNXC003", "QNXC005", "QNXC006", "QNXC008"):
+        assert expected in found_rules, f"Missing {expected} in {found_rules}"
+
+    assert cli_main(["scan", str(REPO_ROOT / "target" / "src"), "--strict"]) == 0
+    assert cli_main(["scan", str(REPO_ROOT / "examples" / "flawed_lidar_driver.c")]) == 1
+
+
+def test_ham_tree_reverse_discovery_exports_valid_yaml() -> None:
+    from qnx_ham_studio.ham_inspector import ham_tree_to_topology_yaml
+
+    sample_tree = {
+        "ok": True,
+        "proc_ham_mounted": True,
+        "ham_pid": 413698,
+        "guardian_pid": 421908,
+        "entities": [
+            {
+                "name": "aegis_sensor_rm",
+                "info": "HeartBeat Period: 1.000000000s\nHB Low Mark : 1\nHB High Mark : 2\n",
+                "conditions": [
+                    {"name": "on_death", "actions": ["log_restart", "restart_primary", "wait_primary_dev", "pulse_restarted", "fail_exec_fallback"]},
+                    {"name": "on_hb_missed_high", "actions": ["log_hb_miss", "kill_frozen_rm", "pulse_hb_miss"]},
+                ],
+            }
+        ],
+        "entity_count": 1,
+    }
+    exported = ham_tree_to_topology_yaml(sample_tree, name="live-qnx8-capture")
+    spec = load_topology_text(exported)
+    rep = audit_topology(spec, exported)
+    assert rep.passed is True
+    assert rep.error_count == 0
+    assert spec.ham.guardian is True
 
 
 def test_junit_markdown_and_sha256_tamper_detection(tmp_path: Path) -> None:
@@ -344,7 +424,7 @@ def test_cli_exit_codes_nonloopback_guard_and_skill_commands(tmp_path: Path) -> 
 
     # Verify every command mentioned in skills/qnx-ham/SKILL.md exists and has no stale -lha claims
     skill_text = (REPO_ROOT / "skills" / "qnx-ham" / "SKILL.md").read_text(encoding="utf-8")
-    for subcmd in ("audit", "generate", "synthesize", "check-evidence", "serve", "mcp"):
+    for subcmd in ("audit", "scan", "inspect", "generate", "synthesize", "check-evidence", "serve", "mcp"):
         assert f"qnx-ham {subcmd}" in skill_text
     import re
 
@@ -462,7 +542,27 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
 
     r_tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=auth_headers)
     tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
-    assert {"audit_topology", "generate_scaffold", "synthesize_topology", "get_proof_evidence"} <= tool_names
+    assert {"audit_topology", "generate_scaffold", "synthesize_topology", "scan_c_source", "get_proof_evidence"} <= tool_names
+
+    # C Scanner REST + MCP endpoints
+    r_cex = client.get("/api/examples/c")
+    assert r_cex.status_code == 200 and len(r_cex.json()["samples"]) >= 2
+    flawed_c = (REPO_ROOT / "examples" / "flawed_lidar_driver.c").read_text(encoding="utf-8")
+    r_cscan = client.post("/api/scan-c", json={"source_text": flawed_c, "filename": "flawed_lidar_driver.c"})
+    assert r_cscan.status_code == 200 and r_cscan.json()["report"]["passed"] is False
+
+    r_mcp_scan = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 29,
+            "method": "tools/call",
+            "params": {"name": "scan_c_source", "arguments": {"source_text": flawed_c, "filename": "flawed_lidar_driver.c"}},
+        },
+        headers=auth_headers,
+    )
+    assert r_mcp_scan.status_code == 200
+    assert json.loads(r_mcp_scan.json()["result"]["content"][0]["text"])["passed"] is False
 
     r_call = client.post(
         "/mcp",

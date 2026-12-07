@@ -4,6 +4,8 @@
  * Demonstrates native QNX 8.0 microkernel + High Availability Manager APIs:
  *   - resmgr_attach(), dispatch_create(), iofunc_*(), MsgReply()
  *   - ConnectClientInfoExt(), procmgr_ability() least-privilege hardening
+ *   - CLOCK_MONOTONIC sliding-window restart budget (-m max_restarts -w window_sec)
+ *   - Stateful DCMD_AEGIS_SET_CONFIG + zero-trust DCMD_AEGIS_SUBSCRIBE_PULSE
  *   - ham_connect(), ham_attach_self(), ham_heartbeat(), ham_condition(),
  *     ham_action_restart(), ham_action_execute(), ham_action_waitfor(),
  *     ham_action_notify_signal(), ham_action_notify_pulse(),
@@ -35,20 +37,26 @@ static volatile sig_atomic_t g_running = 1;
 static volatile sig_atomic_t g_freeze_hb = 0;
 static volatile uint32_t g_seq = 0;
 static volatile uint32_t g_hb_count = 0;
+static volatile uint32_t g_config_gain = AEGIS_DEFAULT_CONFIG_GAIN;
 static uint32_t g_generation = 1;
+static uint32_t g_window_starts = 1;
 static int g_ham_connected = 0;
+static ham_entity_t *g_ehdl = NULL;
 static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_ham_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
 static char g_entity_name[128] = AEGIS_ENTITY_PRIMARY;
 static char g_self_binary[256] = "/system/bin/aegis_sensor_rm";
 static char g_fallback_binary[256] = "/system/bin/aegis_fallback_ctl";
+static const char *g_pulse_sub_file = "/tmp/aegis_pulse_sub.txt";
 static int g_enable_ham = 1;
 static int g_allow_fault_inject = 0; /* Opt-in (-F) required for chaos devctls */
 static int g_hb_interval_ms = 1000;
 static int g_low_missed = 1;
 static int g_high_missed = 2;
 static int g_max_restarts = 2;
+static int g_window_sec = 30;
 static pid_t g_notify_pid = 0;
 static int g_notify_chid = -1;
 
@@ -111,10 +119,11 @@ static void append_event(const char *event, const char *detail) {
         clock_gettime(CLOCK_MONOTONIC, &ts);
         fprintf(
             fp,
-            "{\"ts_s\":%ld,\"component\":\"aegis_sensor_rm\",\"pid\":%d,\"gen\":%u,\"event\":\"",
+            "{\"ts_s\":%ld,\"component\":\"aegis_sensor_rm\",\"pid\":%d,\"gen\":%u,\"win_starts\":%u,\"event\":\"",
             (long)ts.tv_sec,
             (int)getpid(),
-            (unsigned)g_generation
+            (unsigned)g_generation,
+            (unsigned)g_window_starts
         );
         fputs_json_escaped(fp, event ? event : "");
         fputs("\",\"detail\":\"", fp);
@@ -125,35 +134,65 @@ static void append_event(const char *event, const char *detail) {
     pthread_mutex_unlock(&g_log_mu);
 }
 
-static uint32_t bump_generation(void) {
-    uint32_t gen = 0;
+/*
+ * CLOCK_MONOTONIC sliding-window restart tracker:
+ *   Line 1: total monotonic generation counter
+ *   Line 2+: monotonic start timestamps (seconds) within g_window_sec
+ * Restarts older than g_window_sec expire automatically instead of permanently
+ * locking a long-running system into SAFE_FALLBACK.
+ */
+static void update_sliding_window_generation(void) {
+    struct timespec now_ts;
+    clock_gettime(CLOCK_MONOTONIC, &now_ts);
+    int64_t now_s = (int64_t)now_ts.tv_sec;
+
+    uint32_t total_gen = 0;
+    int64_t kept[64];
+    int kept_n = 0;
+
     FILE *fp = fopen(AEGIS_STATE_FILE, "r");
     if (fp != NULL) {
-        if (fscanf(fp, "%u", &gen) != 1) {
-            gen = 0;
+        unsigned long g = 0;
+        if (fscanf(fp, "%lu", &g) == 1) {
+            total_gen = (uint32_t)g;
+        }
+        long long ts_val = 0;
+        while (kept_n < 63 && fscanf(fp, "%lld", &ts_val) == 1) {
+            if (ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)g_window_sec) {
+                kept[kept_n++] = (int64_t)ts_val;
+            }
         }
         fclose(fp);
     }
-    gen++;
 
-    /* Atomic write-temp + rename so a mid-write SIGKILL cannot zero the generation file */
+    total_gen++;
+    kept[kept_n++] = now_s;
+    g_generation = total_gen;
+    g_window_starts = (uint32_t)kept_n;
+
+    /* Atomic write-temp + rename so a mid-write SIGKILL cannot corrupt state */
     char tmp_path[300];
     int n = snprintf(tmp_path, sizeof(tmp_path), "%s.%d.tmp", AEGIS_STATE_FILE, (int)getpid());
     if (n > 0 && n < (int)sizeof(tmp_path)) {
         int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (fd >= 0) {
-            char buf[32];
-            int blen = snprintf(buf, sizeof(buf), "%u\n", gen);
-            if (blen > 0 && write(fd, buf, (size_t)blen) == blen) {
-                close(fd);
-                rename(tmp_path, AEGIS_STATE_FILE);
+            FILE *wfp = fdopen(fd, "w");
+            if (wfp != NULL) {
+                fprintf(wfp, "%u\n", (unsigned)total_gen);
+                for (int i = 0; i < kept_n; ++i) {
+                    fprintf(wfp, "%lld\n", (long long)kept[i]);
+                }
+                if (fclose(wfp) == 0) {
+                    rename(tmp_path, AEGIS_STATE_FILE);
+                } else {
+                    unlink(tmp_path);
+                }
             } else {
                 close(fd);
                 unlink(tmp_path);
             }
         }
     }
-    return gen;
 }
 
 static void handle_sigterm(int sig) {
@@ -195,6 +234,90 @@ static int caller_is_privileged(resmgr_context_t *ctp) {
     return is_root;
 }
 
+static int caller_owns_pid_or_root(resmgr_context_t *ctp, pid_t target_pid) {
+    struct _client_info *cinfo = NULL;
+    if (ConnectClientInfoExt(ctp->info.scoid, &cinfo, 0) != 0 || cinfo == NULL) {
+        return 0;
+    }
+    int ok = (cinfo->cred.euid == 0 || cinfo->pid == target_pid);
+    ClientInfoExtFree(&cinfo);
+    return ok;
+}
+
+static void load_persisted_pulse_sub(void) {
+    if (g_notify_pid > 0 && g_notify_chid >= 0) {
+        return;
+    }
+    FILE *fp = fopen(g_pulse_sub_file, "r");
+    if (fp == NULL) {
+        return;
+    }
+    int pid = 0;
+    int chid = -1;
+    if (fscanf(fp, "%d %d", &pid, &chid) == 2 && pid > 0 && chid >= 0) {
+        /* Verify subscriber process still exists before arming pulse delivery */
+        if (kill((pid_t)pid, 0) == 0) {
+            g_notify_pid = (pid_t)pid;
+            g_notify_chid = chid;
+        }
+    }
+    fclose(fp);
+}
+
+static void save_persisted_pulse_sub(pid_t pid, int chid) {
+    char tmp_path[128];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.%d.tmp", g_pulse_sub_file, (int)getpid());
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        char buf[64];
+        int n = snprintf(buf, sizeof(buf), "%d %d\n", (int)pid, chid);
+        if (n > 0 && write(fd, buf, (size_t)n) == n) {
+            close(fd);
+            rename(tmp_path, g_pulse_sub_file);
+        } else {
+            close(fd);
+            unlink(tmp_path);
+        }
+    }
+}
+
+static void attach_pulse_actions_locked(void) {
+    if (g_notify_pid <= 0 || g_notify_chid < 0 || !g_enable_ham) {
+        return;
+    }
+    int escalate_next = ((int)g_window_starts > g_max_restarts);
+    ham_condition_t *c_death = ham_condition_handle(0, g_entity_name, "on_death", 0);
+    if (c_death != NULL) {
+        ham_action_t *old_p1 = ham_action_handle(0, g_entity_name, "on_death", "pulse_restarted", 0);
+        if (old_p1 != NULL) {
+            ham_action_remove(old_p1, 0);
+            ham_action_handle_free(old_p1);
+        }
+        ham_action_t *old_p2 = ham_action_handle(0, g_entity_name, "on_death", "pulse_escalated", 0);
+        if (old_p2 != NULL) {
+            ham_action_remove(old_p2, 0);
+            ham_action_handle_free(old_p2);
+        }
+        if (escalate_next) {
+            ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
+        } else {
+            ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
+        }
+        ham_condition_handle_free(c_death);
+    }
+    ham_condition_t *c_hb = ham_condition_handle(0, g_entity_name, "on_hb_missed_high", 0);
+    if (c_hb != NULL) {
+        ham_action_t *old_hb = ham_action_handle(0, g_entity_name, "on_hb_missed_high", "pulse_hb_miss", 0);
+        if (old_hb != NULL) {
+            ham_action_remove(old_hb, 0);
+            ham_action_handle_free(old_hb);
+        }
+        ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
+        ham_condition_handle_free(c_hb);
+    }
+}
+
+static int arm_ham_conditions_locked(void);
 static int register_ham_policies(void);
 
 static void *heartbeat_worker(void *arg) {
@@ -211,7 +334,10 @@ static void *heartbeat_worker(void *arg) {
     drop_unneeded_abilities();
     while (g_running) {
         if (!g_freeze_hb && g_enable_ham) {
-            if (ham_heartbeat() == 0) {
+            pthread_mutex_lock(&g_ham_mu);
+            int hrc = ham_heartbeat();
+            pthread_mutex_unlock(&g_ham_mu);
+            if (hrc == 0) {
                 g_hb_count++;
             }
         }
@@ -230,6 +356,7 @@ static void fill_frame(aegis_telemetry_frame_t *frame) {
     frame->mode = AEGIS_MODE_PRIMARY;
     frame->sensor_milli = 24000 + (int32_t)((frame->seq % 100U) * 10U);
     frame->hb_count = g_hb_count;
+    frame->config_gain = g_config_gain;
 }
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
@@ -247,13 +374,14 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     int len = snprintf(
         text,
         sizeof(text),
-        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"PRIMARY\",\"sensor_milli\":%d,\"hb\":%u}\n",
+        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"PRIMARY\",\"sensor_milli\":%d,\"hb\":%u,\"config_gain\":%u}\n",
         (unsigned)frame.magic,
         (unsigned)frame.seq,
         (int)frame.server_pid,
         (unsigned)frame.generation,
         (int)frame.sensor_milli,
-        (unsigned)frame.hb_count
+        (unsigned)frame.hb_count,
+        (unsigned)frame.config_gain
     );
     if (len < 0) {
         return EIO;
@@ -303,6 +431,54 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             msg->o.nbytes = sizeof(*out);
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + sizeof(*out));
         }
+        case DCMD_AEGIS_SET_CONFIG: {
+            if (msg->i.nbytes < sizeof(uint32_t)) {
+                return EINVAL;
+            }
+            uint32_t *gain_in = (uint32_t *)_DEVCTL_DATA(msg->i);
+            if (*gain_in < 1U || *gain_in > 10000U) {
+                return EINVAL;
+            }
+            g_config_gain = *gain_in;
+            char detail[64];
+            snprintf(detail, sizeof(detail), "config_gain=%u", (unsigned)g_config_gain);
+            append_event("config_synced", detail);
+            memset(&msg->o, 0, sizeof(msg->o));
+            msg->o.ret_val = 0;
+            msg->o.nbytes = 0;
+            return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
+        }
+        case DCMD_AEGIS_SUBSCRIBE_PULSE: {
+            if (msg->i.nbytes < sizeof(aegis_pulse_sub_t)) {
+                return EINVAL;
+            }
+            aegis_pulse_sub_t *sub = (aegis_pulse_sub_t *)_DEVCTL_DATA(msg->i);
+            if (sub->pid <= 0 || sub->chid < 0) {
+                return EINVAL;
+            }
+            if (!caller_owns_pid_or_root(ctp, (pid_t)sub->pid)) {
+                return EPERM;
+            }
+            pthread_mutex_lock(&g_ham_mu);
+            int changed = (g_notify_pid != (pid_t)sub->pid || g_notify_chid != (int)sub->chid);
+            g_notify_pid = (pid_t)sub->pid;
+            g_notify_chid = (int)sub->chid;
+            save_persisted_pulse_sub(g_notify_pid, g_notify_chid);
+            if (g_enable_ham && g_ehdl != NULL) {
+                /* Attach pulse notifications onto existing conditions without disturbing restart_primary */
+                attach_pulse_actions_locked();
+            }
+            pthread_mutex_unlock(&g_ham_mu);
+            if (changed) {
+                char detail[96];
+                snprintf(detail, sizeof(detail), "pulse_target pid=%d chid=%d", (int)g_notify_pid, g_notify_chid);
+                append_event("pulse_subscribed", detail);
+            }
+            memset(&msg->o, 0, sizeof(msg->o));
+            msg->o.ret_val = 0;
+            msg->o.nbytes = 0;
+            return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
+        }
         case DCMD_AEGIS_FREEZE_HB: {
             if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
                 return EPERM;
@@ -349,8 +525,116 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
     }
 }
 
+static int arm_ham_conditions_locked(void) {
+    if (g_ehdl == NULL) {
+        return -1;
+    }
+
+    /* Build deterministic restart command preserving CLI flags (-e, -w, -F, -N, -C) */
+    char restart_cmd[1024];
+    char fallback_cmd[768];
+    const char *fault_flag = g_allow_fault_inject ? " -F" : "";
+    int rlen;
+    if (g_notify_pid > 0 && g_notify_chid >= 0) {
+        rlen = snprintf(
+            restart_cmd,
+            sizeof(restart_cmd),
+            "%s -p %s -e %s -i %d -l %d -h %d -m %d -w %d -f %s -N %d -C %d%s",
+            g_self_binary,
+            g_mount_path,
+            g_entity_name,
+            g_hb_interval_ms,
+            g_low_missed,
+            g_high_missed,
+            g_max_restarts,
+            g_window_sec,
+            g_fallback_binary,
+            (int)g_notify_pid,
+            g_notify_chid,
+            fault_flag
+        );
+    } else {
+        rlen = snprintf(
+            restart_cmd,
+            sizeof(restart_cmd),
+            "%s -p %s -e %s -i %d -l %d -h %d -m %d -w %d -f %s%s",
+            g_self_binary,
+            g_mount_path,
+            g_entity_name,
+            g_hb_interval_ms,
+            g_low_missed,
+            g_high_missed,
+            g_max_restarts,
+            g_window_sec,
+            g_fallback_binary,
+            fault_flag
+        );
+    }
+    int flen = snprintf(fallback_cmd, sizeof(fallback_cmd), "%s -p %s", g_fallback_binary, g_mount_path);
+    if (rlen < 0 || rlen >= (int)sizeof(restart_cmd) || flen < 0 || flen >= (int)sizeof(fallback_cmd)) {
+        append_event("ham_cmd_truncated", "restart or fallback command exceeded buffer");
+        return -1;
+    }
+
+    int escalate_next = ((int)g_window_starts > g_max_restarts);
+
+    /* Remove stale conditions if re-attaching or updating pulse subscription */
+    ham_condition_t *old_death = ham_condition_handle(0, g_entity_name, "on_death", 0);
+    if (old_death != NULL) {
+        ham_condition_remove(old_death, 0);
+        ham_condition_handle_free(old_death);
+    }
+    ham_condition_t *old_hb = ham_condition_handle(0, g_entity_name, "on_hb_missed_high", 0);
+    if (old_hb != NULL) {
+        ham_condition_remove(old_hb, 0);
+        ham_condition_handle_free(old_hb);
+    }
+
+    ham_condition_t *c_death = ham_condition(g_ehdl, CONDDEATH, "on_death", 0);
+    ham_condition_t *c_hb = ham_condition(g_ehdl, CONDHBEATMISSEDHIGH, "on_hb_missed_high", 0);
+
+    if (c_death != NULL) {
+        if (escalate_next) {
+            ham_action_log(c_death, "log_escalate", "Restart budget exhausted; escalating to safe fallback", 1, 1, 0);
+            ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0);
+            ham_action_waitfor(c_death, "wait_fallback_dev", g_mount_path, 5000, 0);
+            if (g_notify_pid > 0 && g_notify_chid >= 0) {
+                ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
+            }
+        } else {
+            ham_action_log(c_death, "log_restart", "CONDDEATH detected; restarting primary Resource Manager", 1, 1, 0);
+            ham_action_t *act = ham_action_restart(c_death, "restart_primary", restart_cmd, 0);
+            if (act != NULL) {
+                ham_action_fail_execute(act, "fail_exec_fallback", fallback_cmd, 0);
+            } else {
+                char errbuf[128];
+                snprintf(errbuf, sizeof(errbuf), "ham_action_restart failed errno=%d (%s)", errno, strerror(errno));
+                append_event("ham_action_restart_failed", errbuf);
+            }
+            ham_action_waitfor(c_death, "wait_primary_dev", g_mount_path, 5000, 0);
+            if (g_notify_pid > 0 && g_notify_chid >= 0) {
+                ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
+            }
+        }
+    }
+
+    if (c_hb != NULL) {
+        ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL", 1, 1, 0);
+        /* A deadlocked process is still alive: HAM sends SIGKILL so CONDDEATH triggers clean restart/escalation */
+        ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0);
+        if (g_notify_pid > 0 && g_notify_chid >= 0) {
+            ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
+        }
+    }
+
+    ham_entity_condition_state(g_ehdl, escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY, 0);
+    return 0;
+}
+
 static int register_ham_policies(void) {
+    pthread_mutex_lock(&g_ham_mu);
     if (ham_connect(0) == -1) {
+        pthread_mutex_unlock(&g_ham_mu);
         append_event("ham_connect_failed", strerror(errno));
         return -1;
     }
@@ -377,114 +661,33 @@ static int register_ham_policies(void) {
             break;
         }
         /* Wait for HAM to finish tearing down the previous generation's entity entry */
+        pthread_mutex_unlock(&g_ham_mu);
         usleep(50000);
+        pthread_mutex_lock(&g_ham_mu);
     }
     if (ehdl == NULL) {
+        int err = errno;
+        pthread_mutex_unlock(&g_ham_mu);
         char errbuf[128];
-        snprintf(errbuf, sizeof(errbuf), "ham_attach_self failed errno=%d (%s)", errno, strerror(errno));
+        snprintf(errbuf, sizeof(errbuf), "ham_attach_self failed errno=%d (%s)", err, strerror(err));
         append_event("ham_attach_self_failed", errbuf);
         return -1;
     }
 
-    /* Build deterministic restart command preserving CLI flags (-e, -F, -N, -C) */
-    char restart_cmd[1024];
-    char fallback_cmd[768];
-    const char *fault_flag = g_allow_fault_inject ? " -F" : "";
-    int rlen;
-    if (g_notify_pid > 0 && g_notify_chid >= 0) {
-        rlen = snprintf(
-            restart_cmd,
-            sizeof(restart_cmd),
-            "%s -p %s -e %s -i %d -l %d -h %d -m %d -f %s -N %d -C %d%s",
-            g_self_binary,
-            g_mount_path,
-            g_entity_name,
-            g_hb_interval_ms,
-            g_low_missed,
-            g_high_missed,
-            g_max_restarts,
-            g_fallback_binary,
-            (int)g_notify_pid,
-            g_notify_chid,
-            fault_flag
-        );
-    } else {
-        rlen = snprintf(
-            restart_cmd,
-            sizeof(restart_cmd),
-            "%s -p %s -e %s -i %d -l %d -h %d -m %d -f %s%s",
-            g_self_binary,
-            g_mount_path,
-            g_entity_name,
-            g_hb_interval_ms,
-            g_low_missed,
-            g_high_missed,
-            g_max_restarts,
-            g_fallback_binary,
-            fault_flag
-        );
-    }
-    int flen = snprintf(fallback_cmd, sizeof(fallback_cmd), "%s -p %s", g_fallback_binary, g_mount_path);
-    if (rlen < 0 || rlen >= (int)sizeof(restart_cmd) || flen < 0 || flen >= (int)sizeof(fallback_cmd)) {
-        append_event("ham_cmd_truncated", "restart or fallback command exceeded buffer");
-        return -1;
-    }
+    g_ehdl = ehdl;
+    int rc = arm_ham_conditions_locked();
+    pthread_mutex_unlock(&g_ham_mu);
 
-    int escalate_next = ((int)g_generation > g_max_restarts);
-
-    /* Remove stale conditions if re-attaching under the same entity name */
-    ham_condition_t *old_death = ham_condition_handle(0, g_entity_name, "on_death", 0);
-    if (old_death != NULL) {
-        ham_condition_remove(old_death, 0);
-        ham_condition_handle_free(old_death);
+    if (rc == 0) {
+        int escalate_next = ((int)g_window_starts > g_max_restarts);
+        append_event("ham_attached", escalate_next ? "armed_for_escalation" : "armed_for_restart");
     }
-    ham_condition_t *old_hb = ham_condition_handle(0, g_entity_name, "on_hb_missed_high", 0);
-    if (old_hb != NULL) {
-        ham_condition_remove(old_hb, 0);
-        ham_condition_handle_free(old_hb);
-    }
-
-    ham_condition_t *c_death = ham_condition(ehdl, CONDDEATH, "on_death", 0);
-    ham_condition_t *c_hb = ham_condition(ehdl, CONDHBEATMISSEDHIGH, "on_hb_missed_high", 0);
-
-    if (c_death != NULL) {
-        if (escalate_next) {
-            ham_action_log(c_death, "log_escalate", "Restart budget exhausted; escalating to safe fallback", 1, 1, 0);
-            ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0);
-            ham_action_waitfor(c_death, "wait_fallback_dev", g_mount_path, 5000, 0);
-            if (g_notify_pid > 0 && g_notify_chid >= 0) {
-                ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
-            }
-        } else {
-            ham_action_log(c_death, "log_restart", "CONDDEATH detected; restarting primary Resource Manager", 1, 1, 0);
-            ham_action_t *act = ham_action_restart(c_death, "restart_primary", restart_cmd, 0);
-            if (act != NULL) {
-                ham_action_fail_execute(act, "fail_exec_fallback", fallback_cmd, 0);
-            }
-            ham_action_waitfor(c_death, "wait_primary_dev", g_mount_path, 5000, 0);
-            if (g_notify_pid > 0 && g_notify_chid >= 0) {
-                ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
-            }
-        }
-    }
-
-    if (c_hb != NULL) {
-        ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL", 1, 1, 0);
-        /* A deadlocked process is still alive: HAM sends SIGKILL so CONDDEATH triggers clean restart/escalation */
-        ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0);
-        if (g_notify_pid > 0 && g_notify_chid >= 0) {
-            ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
-        }
-    }
-
-    ham_entity_condition_state(ehdl, escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY, 0);
-    append_event("ham_attached", escalate_next ? "armed_for_escalation" : "armed_for_restart");
-    return 0;
+    return rc;
 }
 
 int main(int argc, char **argv) {
     int opt;
-    while ((opt = getopt(argc, argv, "p:e:i:l:h:m:f:N:C:UF")) != -1) {
+    while ((opt = getopt(argc, argv, "p:e:i:l:h:m:w:f:N:C:UF")) != -1) {
         switch (opt) {
             case 'p':
                 if (!is_safe_arg_token(optarg, 1)) {
@@ -511,6 +714,9 @@ int main(int argc, char **argv) {
                 break;
             case 'm':
                 g_max_restarts = parse_int_range(optarg, 0, 100, 2);
+                break;
+            case 'w':
+                g_window_sec = parse_int_range(optarg, 1, 3600, 30);
                 break;
             case 'f':
                 if (!is_safe_arg_token(optarg, 1)) {
@@ -544,7 +750,8 @@ int main(int argc, char **argv) {
 
     install_signal_handlers();
 
-    g_generation = bump_generation();
+    update_sliding_window_generation();
+    load_persisted_pulse_sub();
 
     dispatch_t *dpp = dispatch_create();
     if (dpp == NULL) {

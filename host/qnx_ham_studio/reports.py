@@ -118,9 +118,15 @@ def proof_to_markdown(summary: dict[str, Any]) -> str:
             "",
             f"**Overall Functional Proof:** `{summary.get('total_managed_passed', 0)}/{summary.get('total_trials', 0)}` "
             f"managed self-healing trials passed vs. `{summary.get('total_baseline_failed', 0)}/{summary.get('total_trials', 0)}` "
-            "unguarded baseline client failures.",
+            "unguarded/FD-leak baseline failures.",
         ]
     )
+    checks = summary.get("security_checks") or {}
+    if checks:
+        passed_checks = sum(1 for v in checks.values() if v)
+        lines.extend(["", f"## Live Microkernel & Hardening Checks (`{passed_checks}/{len(checks)}` PASS)", ""])
+        for k, v in checks.items():
+            lines.append(f"- `{k}`: **{'PASS' if v else 'FAIL'}**")
     return "\n".join(lines) + "\n"
 
 

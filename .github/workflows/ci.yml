@@ -31,6 +31,16 @@ jobs:
         run: |
           qnx-ham audit topologies/telemetry-ha.yaml --strict --junit telemetry-audit.xml
           qnx-ham audit topologies/medical-infusion-ha.yaml --strict --junit medical-audit.xml
+          qnx-ham audit topologies/adas-multi-rm-ha.yaml --strict --junit adas-audit.xml
+
+      - name: Scan real QNX 8.0 C target suite and flawed C example
+        run: |
+          qnx-ham scan target/src --strict
+          set +e
+          qnx-ham scan examples/flawed_lidar_driver.c
+          RC=$?
+          set -e
+          test "$RC" -eq 1
 
       - name: Verify flawed topology fails CI gate and auto-repairs cleanly
         run: |
@@ -41,8 +51,11 @@ jobs:
           test "$RC" -eq 1
           qnx-ham audit /tmp/repaired.yaml --strict
 
-      - name: Verify hardened C11 scaffold generation
-        run: qnx-ham generate topologies/telemetry-ha.yaml --out /tmp/generated-qnx-c11
+      - name: Verify hardened multi-entity C11 scaffold generation
+        run: |
+          qnx-ham generate topologies/telemetry-ha.yaml --out /tmp/generated-qnx-c11
+          qnx-ham generate topologies/adas-multi-rm-ha.yaml --out /tmp/generated-adas-multi
+          qnx-ham scan /tmp/generated-adas-multi --strict
 
       - name: Verify QNX 8.0 proof bundle and SHA-256 manifest
         run: |

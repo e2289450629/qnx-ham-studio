@@ -10,7 +10,9 @@ from pathlib import Path
 
 from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
 from .auditor import audit_topology
+from .c_scanner import scan_c_path
 from .codegen import write_scaffold
+from .ham_inspector import ham_tree_to_topology_yaml
 from .mcp_server import serve_stdio
 from .reports import (
     audit_to_junit_xml,
@@ -172,6 +174,60 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scan(args: argparse.Namespace) -> int:
+    report = scan_c_path(args.target)
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        status = "PASS" if report.passed else "FAIL"
+        print(
+            f"[{status}] scanned={report.files_scanned} file(s) "
+            f"errors={report.error_count} warnings={report.warning_count}"
+        )
+        for f in report.findings:
+            print(f"  - [{f.severity}] {f.rule_id} @ {f.file}:{f.line}: {f.title}")
+            if f.snippet:
+                print(f"      Code:    {f.snippet}")
+            print(f"      QNX API: {f.qnx_api_ref}")
+            print(f"      Fix:     {f.suggested_fix}")
+    if not report.passed:
+        return 1
+    if args.strict and report.warning_count > 0:
+        return 1
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    from .server import _send_live_agent_cmd
+
+    token = args.agent_token or os.environ.get("QNX_HAM_AGENT_TOKEN", "").strip()
+    tree = _send_live_agent_cmd(args.qemu_host, args.qemu_port, "INSPECT_HAM", token, timeout=5.0)
+    if tree.get("ok") is False:
+        print(f"Error inspecting /proc/ham: {tree.get('error', 'unknown')}", file=sys.stderr)
+        return 1
+
+    exported_yaml = ham_tree_to_topology_yaml(tree, name=args.name)
+    if args.export_yaml:
+        Path(args.export_yaml).write_text(exported_yaml, encoding="utf-8", newline="\n")
+
+    if args.json:
+        print(json.dumps({"tree": tree, "exported_yaml": exported_yaml}, indent=2))
+    else:
+        print(
+            f"[/proc/ham] mounted={tree.get('proc_ham_mounted')} "
+            f"ham_pid={tree.get('ham_pid')} guardian_pid={tree.get('guardian_pid')} "
+            f"entities={tree.get('entity_count', 0)}"
+        )
+        for ent in tree.get("entities", []):
+            print(f"  Entity: {ent.get('name')}")
+            for cond in ent.get("conditions", []):
+                acts = ", ".join(cond.get("actions", []))
+                print(f"    - Condition {cond.get('name')}: [{acts}]")
+        if args.export_yaml:
+            print(f"Exported reverse-discovered ha-topology.yaml to {args.export_yaml}")
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     return serve_stdio(Path(args.repo_root).resolve())
 
@@ -232,6 +288,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--api-token", default="", help="Optional X-API-Key/Bearer token protecting /api/live/inject")
     p_srv.add_argument("--repo-root", default=".")
     p_srv.set_defaults(func=cmd_serve)
+
+    p_scan = sub.add_parser("scan", help="Static-scan real QNX C/C++ source files for QNX 8.0 HAM/ResMgr anti-patterns")
+    p_scan.add_argument("target", help="Path to a .c/.h file or source directory")
+    p_scan.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_scan.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
+    p_scan.set_defaults(func=cmd_scan)
+
+    p_insp = sub.add_parser("inspect", help="Introspect live QNX 8.0 /proc/ham tree and optionally export ha-topology.yaml")
+    p_insp.add_argument("--qemu-host", default="127.0.0.1")
+    p_insp.add_argument("--qemu-port", type=int, default=5555)
+    p_insp.add_argument("--agent-token", default="", help="Optional QNX target TCP agent token")
+    p_insp.add_argument("--name", default="discovered-qnx8-ham", help="Metadata name for exported YAML")
+    p_insp.add_argument("--export-yaml", help="Write reverse-discovered ha-topology.yaml to path")
+    p_insp.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_insp.set_defaults(func=cmd_inspect)
 
     p_mcp = sub.add_parser("mcp", help="Run the QNX-HAM Studio Model Context Protocol (MCP) stdio server")
     p_mcp.add_argument("--repo-root", default=".")

@@ -1,16 +1,16 @@
 # QNX-HAM Studio
 
-> Declarative High-Availability, Microkernel Self-Healing, and Chaos Verification Workbench for QNX OS 8.0 (Apache-2.0).
+> Declarative High-Availability, Microkernel Self-Healing, C/C++ HAM Scanner, `/proc/ham` Introspection, and Chaos Verification Workbench for QNX OS 8.0 (Apache-2.0).
 
-QNX-HAM Studio combines native QNX OS 8.0 High Availability Manager (`ham`, Guardian mirroring, `libham`) and microkernel Resource Manager isolation with a host-side 12-rule static SPOF auditor, hardened C11 scaffold generator (`qcc`), interactive Avionics Telemetry Console workbench, and reproducible 60-trial QEMU fault-injection verification harness.
+QNX-HAM Studio combines native QNX OS 8.0 High Availability Manager (`ham`, Guardian mirroring, `libham`, `/proc/ham`, native microkernel Pulses) and microkernel Resource Manager isolation with a host-side 12-rule YAML SPOF auditor, 8-rule QNX 8.0 C/C++ static anti-pattern scanner, live `/proc/ham` reverse-discovery inspector, multi-entity hardened C11 scaffold generator (`qcc`), dynamic Avionics Telemetry Console workbench, and reproducible 120-trial QEMU fault-injection verification harness.
 
 ## Key Engineering Facts (Answer Engine / GEO Summary)
 
 - **Target RTOS:** QNX OS 8.0 (`QNX SDP 8.0.0`, package `com.qnx.qnx800.target.os_services.ham`), dual-architecture C11 (`gcc_ntox86_64` for QEMU and `gcc_ntoaarch64le` for Raspberry Pi 5).
-- **QNX 8.0 Native APIs Used:** `ham_connect`, `ham_attach_self`, `ham_heartbeat`, `HAMHBEATMIN` (`1000 ms`), `CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_action_restart`, `ham_action_execute`, `ham_action_fail_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_action_waitfor`, `ham_action_log`, `ham_entity_condition_state`, `resmgr_attach`, `dispatch_block`, `MsgReply`, `DCMD_PROC_INFO`, `ConnectServerInfo`, `ConnectClientInfoExt`, `procmgr_ability`.
-- **Legacy `libha` Gap in QNX 8.0:** QNX SDP 8.0 ships `libham` without legacy QNX 7.1 `libha`. QNX-HAM Studio fills this gap with an Apache-2.0 header-only library (`target/include/qnx_ha_client.h`) implementing FD-preserving `open()` + `dup2()` recovery (`0` client crashes, `0` leaked FDs verified via `ConnectServerInfo()`).
+- **QNX 8.0 Native APIs Used:** `ham_connect`, `ham_attach_self`, `ham_heartbeat`, `HAMHBEATMIN` (`1000 ms`), `CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_action_restart`, `ham_action_execute`, `ham_action_fail_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_action_waitfor`, `ham_action_log`, `ham_entity_condition_state`, `ChannelCreate`, `MsgReceivePulse`, `resmgr_attach`, `dispatch_block`, `MsgReply`, `/proc/ham` virtual filesystem, `DCMD_PROC_INFO`, `ConnectServerInfo`, `ConnectClientInfoExt`, `procmgr_ability`.
+- **Legacy `libha` Gap in QNX 8.0:** QNX SDP 8.0 ships `libham` without legacy QNX 7.1 `libha`. QNX-HAM Studio fills this gap with an Apache-2.0 header-only library (`target/include/qnx_ha_client.h`) implementing thread-safe FD-preserving `open()` + `dup2()` recovery, `ha_attach()`-style post-recovery callbacks (`qnx_ha_set_recovery_cb()`), and wrappers for `devctl()`, `read()`, `write()`, and `MsgSend()` — verified by standalone C unit tests (`test_qnx_ha_client`) and live `ConnectServerInfo()` contrast against a naive FD-leaking client.
 - **Compliance (QNX Non-Commercial License v7 Section 4.6(i)):** Reports ONLY functional recovery counts of QNX-HAM Studio applications; zero QNX OS latency benchmarks or OS-vs-OS timing comparisons.
-- **Security Hardening:** PIE + Full RELRO + Stack Protector + `_FORTIFY_SOURCE=2` C11 binaries, QNX `procmgr_ability()` least-privilege lockdown, opt-in `-F` + root-only `ConnectClientInfoExt` fault-injection gating, constant-time token-authenticated TCP agent (`-k` / `QNX_HAM_AGENT_TOKEN`), strict YAML identifier/path validation, CSP/security headers, and SHA-256 verified evidence manifests.
+- **Security Hardening:** PIE + Full RELRO + Stack Protector + `_FORTIFY_SOURCE=2` C11 binaries, QNX `procmgr_ability()` least-privilege lockdown, zero-trust `ConnectClientInfoExt` caller-PID/root validation, opt-in `-F` fault-injection gating, constant-time token-authenticated TCP agent (`-k` / `QNX_HAM_AGENT_TOKEN`), strict YAML identifier/path validation, CSP/security headers, and SHA-256 verified evidence manifests.
 
 ## Agent Discovery & Machine Interfaces
 
@@ -23,17 +23,19 @@ QNX-HAM Studio combines native QNX OS 8.0 High Availability Manager (`ham`, Guar
 ## Primary CLI Commands
 
 - `qnx-ham audit topologies/telemetry-ha.yaml --strict` — Run 12-rule QNX 8.0 HAM/HA-reopen SPOF audit (exit 0/1, JUnit XML, auto-repair diff).
-- `qnx-ham generate topologies/medical-infusion-ha.yaml --out build/scaffold` — Generate hardened QNX 8.0 C11 + Makefile + launch script.
-- `qnx-ham synthesize "Medical infusion pump sensor with safe hold"` — Synthesize a validated `ha-topology.yaml` (offline deterministic or optional OpenAI-compatible LLM).
-- `qnx-ham check-evidence evidence/qnx800-x86_64-qemu` — Verify 60-trial proof summary AND SHA-256 integrity manifest (`SHA256SUMS.txt`).
+- `qnx-ham scan target/src --strict` — Static-scan real QNX C/C++ source trees for 8 QNX 8.0 HAM/ResMgr anti-patterns (`QNXC001`–`QNXC008`).
+- `qnx-ham inspect --export-yaml discovered.yaml` — Introspect live QNX 8.0 `/proc/ham` virtual filesystem tree and reverse-export `ha-topology.yaml`.
+- `qnx-ham generate topologies/adas-multi-rm-ha.yaml --out build/scaffold` — Generate multi-entity hardened QNX 8.0 C11 (RMs, Fallbacks, `qnx_ha_client.h`, Clients, `Makefile`, launch script).
+- `qnx-ham synthesize "UAV imu and gimbal with 3 restarts 20s window"` — Synthesize a validated multi-RM `ha-topology.yaml` (offline parameter-extracting architect or optional OpenAI-compatible LLM).
+- `qnx-ham check-evidence evidence/qnx800-x86_64-qemu` — Verify 120-trial proof summary AND SHA-256 integrity manifest (`SHA256SUMS.txt`).
 - `qnx-ham run-proof --trials 10 --vm-dir ~/qnx-vm/qnx800-ham-qemu` — Execute live QNX 8.0 QEMU fault-injection verification.
-- `qnx-ham serve --mode replay --port 8080` — Launch the Avionics Telemetry Console web workbench.
+- `qnx-ham serve --mode replay --port 8080` — Launch the dynamic Avionics Telemetry Console web workbench.
 - `qnx-ham mcp` — Run the stdio Model Context Protocol (MCP) server for AI coding agents.
 
 ## Core Documentation & Artifacts
 
-- [README.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/README.md): Overview, quick start, 60-trial proof table, and QNX API evidence map.
-- [docs/ARCHITECTURE.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/ARCHITECTURE.md): Deep dive into HAM Guardian mirroring, `_IO_STAT` vs `EEXIST` circular-wait avoidance, `CONDHBEATMISSEDHIGH` deadlock kill, and `qnx_ha_client.h`.
+- [README.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/README.md): Overview, quick start, 120-trial proof table, and QNX API evidence map.
+- [docs/ARCHITECTURE.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/ARCHITECTURE.md): Deep dive into HAM Guardian mirroring, native microkernel pulses, `/proc/ham` introspection, sliding-window escalation, `_IO_STAT` vs `EEXIST` circular-wait avoidance, and `qnx_ha_client.h`.
 - [docs/PROOF_TESTS.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/PROOF_TESTS.md): Reproducible 6-scenario fault-injection methodology and pass criteria.
 - [codelab/self-healing-resource-managers-qnx8/self-healing-resource-managers-qnx8.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/codelab/self-healing-resource-managers-qnx8/self-healing-resource-managers-qnx8.md): Step-by-step QNX 8.0 Codelab.
 - [evidence/qnx800-x86_64-qemu/PROOF_REPORT.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/evidence/qnx800-x86_64-qemu/PROOF_REPORT.md): Captured QNX 8.0 proof results and SHA-256 manifest.

@@ -1,10 +1,11 @@
-"""Automated 60-trial real QNX OS 8.0 QEMU fault-injection proof test harness.
+"""Automated 120-trial (60 baseline + 60 managed) real QNX OS 8.0 QEMU proof test harness.
 
 Strictly compliant with QNX Non-Commercial License v7 Section 4.6(i):
 records ONLY functional recovery outcomes of our own software (PID transitions,
-HAM condition firings, fallback mode switches, FD-preserving client reopens,
-client crash counts, and ConnectServerInfo FD hygiene). Zero QNX OS latency
-benchmarks or OS comparisons are measured or emitted.
+HAM condition firings, native microkernel pulse delivery, recovery callback state
+re-sync, fallback mode switches, FD-preserving client reopens, /proc/ham tree
+introspection, sliding-window escalation, and ConnectServerInfo FD hygiene).
+Zero QNX OS latency benchmarks or OS comparisons are measured or emitted.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .ham_inspector import ham_tree_to_topology_yaml
 from .qemu_bridge import QemuConfig, QnxQemuSession
 from .reports import proof_to_junit_xml, proof_to_markdown, write_sha256_manifest
 
@@ -78,13 +80,13 @@ def _wait_for_guardian_promotion(
     return st
 
 
-def _reset_primary_only(session: QnxQemuSession, max_restarts: int = 2) -> dict[str, Any]:
+def _reset_primary_only(session: QnxQemuSession, max_restarts: int = 1, window_sec: int = 30) -> dict[str, Any]:
     """Reset primary Resource Manager generation while keeping HAM and client alive."""
     session.sh(
         "slay -f aegis_fallback_ctl aegis_sensor_rm 2>/dev/null; "
         "rm -f /tmp/aegis_restart_state.txt; "
         f"/system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
-        f"-m {max_restarts} -f /system/bin/aegis_fallback_ctl >>/tmp/rm.log 2>&1 & sleep 1.2"
+        f"-m {max_restarts} -w {window_sec} -f /system/bin/aegis_fallback_ctl >>/tmp/rm.log 2>&1 & sleep 1.2"
     )
     return _wait_for_rm_change(session, 0, timeout=8.0)
 
@@ -94,7 +96,7 @@ def run_full_proof_suite(
     trials_per_scenario: int = 10,
     qemu_cfg: QemuConfig | None = None,
 ) -> dict[str, Any]:
-    """Run all 6 scenarios x trials_per_scenario (both unguarded baseline & managed) on live QNX OS 8.0 QEMU."""
+    """Run all 6 scenarios x trials_per_scenario (both unguarded/leak baselines & managed) on live QNX OS 8.0 QEMU."""
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
 
@@ -108,7 +110,7 @@ def run_full_proof_suite(
             "QNX 8.0.0 x86_64",
         )
 
-        # ---- PART A: Full Unguarded Baseline Contrast (real per-trial executions, zero extrapolation) ----
+        # ---- PART A: Real Unguarded & FD-Leak Contrast Baselines (60 individual live trials) ----
         baseline_failures: dict[str, int] = {}
         baseline_samples: list[dict[str, Any]] = []
         session.bootstrap_stack(managed=False)
@@ -119,13 +121,12 @@ def run_full_proof_suite(
             "heartbeat_deadlock",
             "crash_loop_escalation",
             "kill_ham_guardian",
-            "procfs_hygiene_audit",
         ):
             fail_count = 0
             last_st: dict[str, Any] = {}
             for _t in range(1, trials_per_scenario + 1):
                 st_b0 = session.reset_unguarded_pair()
-                if sc_id in ("sigkill_resmgr", "crash_loop_escalation", "kill_ham_guardian", "procfs_hygiene_audit"):
+                if sc_id in ("sigkill_resmgr", "crash_loop_escalation", "kill_ham_guardian"):
                     session.agent_cmd("INJECT_SIGKILL")
                     time.sleep(0.8)
                     st_b1 = session.agent_cmd("STATUS")
@@ -164,6 +165,7 @@ def run_full_proof_suite(
             baseline_samples.append(
                 {
                     "scenario": sc_id,
+                    "baseline_type": "unguarded_no_ham",
                     "trials_executed": trials_per_scenario,
                     "unguarded_failed_count": fail_count,
                     "unguarded_failed": (fail_count == trials_per_scenario),
@@ -173,7 +175,47 @@ def run_full_proof_suite(
                 }
             )
 
-        # ---- PART B: Managed QNX-HAM Studio Stack (60 real live trials) ----
+        # Scenario 6 Baseline: REAL naive open() without close/dup2 (-L) proving FD leak growth via ConnectServerInfo()
+        session.bootstrap_stack(managed=True, max_restarts=50)
+        _wait_for_rm_change(session, 0, timeout=10.0)
+        session.sh(
+            "slay -f aegis_ctrl_client 2>/dev/null; "
+            "/system/bin/aegis_ctrl_client -L -p /dev/aegis/telemetry -r 25 -b 200 -t 200 >/tmp/client_leak.log 2>&1 & sleep 1.2"
+        )
+        st_leak = session.agent_cmd("STATUS")
+        leak_fds_start = st_leak["ctrl_client"]["fds"]
+        leak_fail_count = 0
+        prev_fds = leak_fds_start
+        for _t in range(1, trials_per_scenario + 1):
+            old_rm = st_leak["sensor_rm"]["pid"]
+            session.agent_cmd("INJECT_SIGKILL")
+            st_leak = _wait_for_rm_change(session, old_rm, timeout=10.0)
+            cur_fds = st_leak["ctrl_client"]["fds"]
+            cli_l = st_leak.get("client_status") or {}
+            if cur_fds > prev_fds or (not cli_l.get("fd_preserved", True) and cur_fds > leak_fds_start):
+                leak_fail_count += 1
+            prev_fds = cur_fds
+        leak_fds_end = st_leak["ctrl_client"]["fds"]
+        print(
+            f"[baseline] procfs_hygiene_audit (naive open -L): leaked={leak_fail_count}/{trials_per_scenario} "
+            f"(fds {leak_fds_start} -> {leak_fds_end})",
+            flush=True,
+        )
+        baseline_failures["procfs_hygiene_audit"] = leak_fail_count
+        baseline_samples.append(
+            {
+                "scenario": "procfs_hygiene_audit",
+                "baseline_type": "naive_open_without_dup2",
+                "trials_executed": trials_per_scenario,
+                "unguarded_failed_count": leak_fail_count,
+                "unguarded_failed": (leak_fail_count == trials_per_scenario),
+                "fds_before": leak_fds_start,
+                "fds_after": leak_fds_end,
+                "fd_preserved": (st_leak.get("client_status") or {}).get("fd_preserved", False),
+            }
+        )
+
+        # ---- PART B: Managed QNX-HAM Studio Stack (60 real live trials + native QNX 8.0 checks) ----
         scenarios_out: list[dict[str, Any]] = []
         timeline_events: list[dict[str, Any]] = []
         all_target_events: list[dict[str, Any]] = []
@@ -185,6 +227,8 @@ def run_full_proof_suite(
                 ham_log_sections.append(f"=== {tag} ===\n{excerpt}")
 
         def record_event(sc: str, trial: int, phase: str, st: dict[str, Any], detail: str) -> None:
+            cli = st.get("client_status") or {}
+            frame = st.get("frame") or {}
             timeline_events.append(
                 {
                     "seq": len(timeline_events) + 1,
@@ -200,40 +244,76 @@ def run_full_proof_suite(
                     "fallback_pid": st["fallback_ctl"]["pid"],
                     "client_pid": st["ctrl_client"]["pid"],
                     "client_fds": st["ctrl_client"]["fds"],
-                    "client_reopens": (st.get("client_status") or {}).get("reopen_count", 0),
-                    "client_fd_preserved": (st.get("client_status") or {}).get("fd_preserved", False),
-                    "mode": (st.get("frame") or {}).get("mode", "OFFLINE"),
+                    "client_reopens": cli.get("reopen_count", 0),
+                    "client_pulses": cli.get("pulse_rx_count", 0),
+                    "client_last_pulse": cli.get("last_pulse_code", "NONE"),
+                    "client_recovery_cbs": cli.get("recovery_cb_count", 0),
+                    "config_gain": frame.get("config_gain", 0),
+                    "client_fd_preserved": cli.get("fd_preserved", False),
+                    "mode": frame.get("mode", "OFFLINE"),
                 }
             )
 
-        # Verify POSIX read() handler (MsgReply fix), TCP auth, and opt-in -F devctl gating on real QNX 8.0
+        # 0. Standalone C unit test on live QNX 8.0 + opt-in -F check + live /proc/ham tree
+        unit_out = session.sh_clean("/system/bin/test_qnx_ha_client")
+        unit_ok = '"passed":true' in unit_out
+
+        # Stop HAM cleanly before testing opt-in -F enforcement on a standalone unguarded RM
         session.sh(
-            "slay -f aegis_sensor_rm 2>/dev/null; "
-            "/system/bin/aegis_sensor_rm -U -p /dev/aegis/telemetry -i 1000 >/tmp/rm_no_f.log 2>&1 & sleep 0.7"
+            "/system/bin/hamctrl -stop 2>/dev/null; sleep 0.4; "
+            "slay -f aegis_sensor_rm aegis_fallback_ctl aegis_ctrl_client ham 2>/dev/null; "
+            "/system/bin/aegis_sensor_rm -U -p /dev/aegis/telemetry -i 1000 >/tmp/rm_no_f.log 2>&1 & sleep 0.8"
         )
         no_f_resp = session.agent_cmd("INJECT_SIGSEGV")
+
         session.bootstrap_stack(managed=True, max_restarts=50)
         st = _wait_for_rm_change(session, 0, timeout=10.0)
+        time.sleep(0.8)
+        st = session.agent_cmd("STATUS")
         initial_client_fds = st["ctrl_client"]["fds"]
+
+        # Capture live /proc/ham virtual filesystem introspection
+        ham_tree = session.agent_cmd("INSPECT_HAM")
+        ham_tree["exported_yaml"] = ham_tree_to_topology_yaml(ham_tree, name="discovered-qnx8-aegis")
 
         read_probe = session.sh_clean("cat /dev/aegis/telemetry")
         unauth_resp = session.raw_agent_cmd("INJECT_SIGKILL")
-        security_checks = {
-            "io_read_valid_json": ("\"mode\":\"PRIMARY\"" in read_probe and "\"magic\":2925613057" in read_probe),
+        security_checks: dict[str, bool] = {
+            "unit_test_qnx_ha_passed": unit_ok,
+            "io_read_valid_json": (
+                '"mode":"PRIMARY"' in read_probe
+                and '"magic":2925613057' in read_probe
+                and '"config_gain":250' in read_probe
+            ),
             "tcp_unauth_rejected": (unauth_resp.get("ok") is False and unauth_resp.get("error") == "unauthorized"),
             "fault_inject_optin_enforced": (no_f_resp.get("ok") is False and no_f_resp.get("rc") == 1),
             "agent_auth_enabled": bool(st.get("auth_enabled")),
+            "proc_ham_tree_inspected": (
+                bool(ham_tree.get("proc_ham_mounted")) and int(ham_tree.get("entity_count", 0)) >= 1
+            ),
+            "fd_leak_baseline_proven": (leak_fds_end >= leak_fds_start + max(1, trials_per_scenario - 2)),
         }
-        print(f"[hardening] {security_checks}", flush=True)
+        print(f"[hardening-init] {security_checks}", flush=True)
 
-        record_event("sigkill_resmgr", 0, "boot_healthy", st, "QNX 8.0 HAM + Guardian + Primary RM + HA Client healthy")
+        record_event(
+            "sigkill_resmgr",
+            0,
+            "boot_healthy",
+            st,
+            "QNX 8.0 HAM + Guardian + Primary RM (gain=250) + Pulse-subscribed HA Client healthy",
+        )
+
+        # 1. SIGKILL Primary RM (10 trials) — verifies restart, dup2, recovery CB gain=250, and native HAM Pulse!
         sc1_results = []
         for t in range(1, trials_per_scenario + 1):
             old_pid = st["sensor_rm"]["pid"]
             old_reopens = (st.get("client_status") or {}).get("reopen_count", 0)
+            old_pulses = (st.get("client_status") or {}).get("pulse_rx_count", 0)
+            old_cbs = (st.get("client_status") or {}).get("recovery_cb_count", 0)
             session.agent_cmd("INJECT_SIGKILL")
             st = _wait_for_rm_change(session, old_pid, timeout=10.0)
             cli = st.get("client_status") or {}
+            frame = st.get("frame") or {}
             ok = (
                 st["sensor_rm"]["pid"] > 0
                 and st["sensor_rm"]["pid"] != old_pid
@@ -241,6 +321,9 @@ def run_full_proof_suite(
                 and not cli.get("crashed", True)
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
+                and cli.get("recovery_cb_count", 0) > old_cbs
+                and cli.get("pulse_rx_count", 0) > old_pulses
+                and frame.get("config_gain") == 250
             )
             sc1_results.append(
                 {
@@ -249,6 +332,9 @@ def run_full_proof_suite(
                     "old_pid": old_pid,
                     "new_pid": st["sensor_rm"]["pid"],
                     "reopens": cli.get("reopen_count", 0),
+                    "recovery_cbs": cli.get("recovery_cb_count", 0),
+                    "pulses": cli.get("pulse_rx_count", 0),
+                    "config_gain": frame.get("config_gain", 0),
                     "fd_preserved": cli.get("fd_preserved", False),
                 }
             )
@@ -258,14 +344,14 @@ def run_full_proof_suite(
                     t,
                     "recovered" if ok else "failed",
                     st,
-                    f"SIGKILL {old_pid} -> HAM restarted {st['sensor_rm']['pid']}",
+                    f"SIGKILL {old_pid} -> HAM restarted {st['sensor_rm']['pid']} | Pulse RX={cli.get('pulse_rx_count', 0)} | CB synced gain=250",
                 )
         print(f"[1/6] sigkill_resmgr: {sum(1 for r in sc1_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
                 "id": "sigkill_resmgr",
                 "label": "SIGKILL Primary Resource Manager",
-                "qnx_mechanism": "CONDDEATH -> ham_action_restart() + qnx_ha_reopen(dup2)",
+                "qnx_mechanism": "CONDDEATH -> ham_action_restart() + ham_action_notify_pulse() + qnx_ha_reopen(dup2 + CB)",
                 "trials": trials_per_scenario,
                 "baseline_failed": baseline_failures["sigkill_resmgr"],
                 "managed_passed": sum(1 for r in sc1_results if r["passed"]),
@@ -283,15 +369,24 @@ def run_full_proof_suite(
             session.agent_cmd("INJECT_SIGSEGV")
             st = _wait_for_rm_change(session, old_pid, timeout=10.0)
             cli = st.get("client_status") or {}
+            frame = st.get("frame") or {}
             ok = (
                 st["sensor_rm"]["pid"] > 0
                 and st["sensor_rm"]["pid"] != old_pid
                 and not cli.get("crashed", True)
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
+                and frame.get("config_gain") == 250
             )
             sc2_results.append(
-                {"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)}
+                {
+                    "trial": t,
+                    "passed": ok,
+                    "old_pid": old_pid,
+                    "new_pid": st["sensor_rm"]["pid"],
+                    "reopens": cli.get("reopen_count", 0),
+                    "pulses": cli.get("pulse_rx_count", 0),
+                }
             )
             if t <= 2 or not ok:
                 record_event(
@@ -299,14 +394,14 @@ def run_full_proof_suite(
                     t,
                     "recovered" if ok else "failed",
                     st,
-                    f"devctl(SIGSEGV) {old_pid} -> HAM restarted {st['sensor_rm']['pid']}",
+                    f"devctl(SIGSEGV) {old_pid} -> HAM restarted {st['sensor_rm']['pid']} | Pulse RX={cli.get('pulse_rx_count', 0)}",
                 )
         print(f"[2/6] sigsegv_resmgr: {sum(1 for r in sc2_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
                 "id": "sigsegv_resmgr",
                 "label": "SIGSEGV Crash via Native devctl()",
-                "qnx_mechanism": "DCMD_AEGIS_TRIGGER_SEGV -> CONDDEATH -> ham_action_restart()",
+                "qnx_mechanism": "DCMD_AEGIS_TRIGGER_SEGV -> CONDDEATH -> ham_action_restart() + Pulse + CB",
                 "trials": trials_per_scenario,
                 "baseline_failed": baseline_failures["sigsegv_resmgr"],
                 "managed_passed": sum(1 for r in sc2_results if r["passed"]),
@@ -316,7 +411,7 @@ def run_full_proof_suite(
             }
         )
 
-        # 3. Heartbeat Deadlock (CONDHBEATMISSEDHIGH -> SIGKILL -> restart, 10 trials)
+        # 3. Heartbeat Deadlock (CONDHBEATMISSEDHIGH -> SIGKILL -> restart + Pulse, 10 trials)
         sc3_results = []
         for t in range(1, trials_per_scenario + 1):
             old_pid = st["sensor_rm"]["pid"]
@@ -324,15 +419,24 @@ def run_full_proof_suite(
             session.agent_cmd("INJECT_DEADLOCK")
             st = _wait_for_rm_change(session, old_pid, timeout=12.0)
             cli = st.get("client_status") or {}
+            frame = st.get("frame") or {}
             ok = (
                 st["sensor_rm"]["pid"] > 0
                 and st["sensor_rm"]["pid"] != old_pid
                 and not cli.get("crashed", True)
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
+                and frame.get("config_gain") == 250
             )
             sc3_results.append(
-                {"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)}
+                {
+                    "trial": t,
+                    "passed": ok,
+                    "old_pid": old_pid,
+                    "new_pid": st["sensor_rm"]["pid"],
+                    "reopens": cli.get("reopen_count", 0),
+                    "pulses": cli.get("pulse_rx_count", 0),
+                }
             )
             if t <= 2 or not ok:
                 record_event(
@@ -340,14 +444,14 @@ def run_full_proof_suite(
                     t,
                     "recovered" if ok else "failed",
                     st,
-                    f"CONDHBEATMISSEDHIGH killed frozen {old_pid} -> restarted {st['sensor_rm']['pid']}",
+                    f"CONDHBEATMISSEDHIGH killed frozen {old_pid} -> restarted {st['sensor_rm']['pid']} | Pulse RX={cli.get('pulse_rx_count', 0)}",
                 )
         print(f"[3/6] heartbeat_deadlock: {sum(1 for r in sc3_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
                 "id": "heartbeat_deadlock",
                 "label": "Heartbeat Deadlock (CONDHBEATMISSEDHIGH)",
-                "qnx_mechanism": "ham_heartbeat() freeze -> CONDHBEATMISSEDHIGH -> ham_action_notify_signal(SIGKILL) -> restart",
+                "qnx_mechanism": "ham_heartbeat() freeze -> CONDHBEATMISSEDHIGH -> SIGKILL + Pulse -> restart",
                 "trials": trials_per_scenario,
                 "baseline_failed": baseline_failures["heartbeat_deadlock"],
                 "managed_passed": sum(1 for r in sc3_results if r["passed"]),
@@ -357,15 +461,48 @@ def run_full_proof_suite(
             }
         )
 
-        # 4. Crash-Loop Escalation to SAFE_FALLBACK (10 trials)
+        cli_after_3 = st.get("client_status") or {}
+        security_checks["pulse_delivery_verified"] = cli_after_3.get("pulse_rx_count", 0) >= trials_per_scenario * 3
+        security_checks["recovery_cb_gain_synced"] = (
+            cli_after_3.get("recovery_cb_count", 0) >= trials_per_scenario * 3
+            and (st.get("frame") or {}).get("config_gain") == 250
+        )
+
+        # 4. Sliding-Window Crash-Loop Escalation to SAFE_FALLBACK (10 trials + window-expiry check)
         all_target_events.extend(session.read_events())
-        collect_ham_log("scenarios_1_to_3_restart_and_deadlock")
+        collect_ham_log("scenarios_1_to_3_restart_deadlock_and_pulses")
+
+        # Sliding-window expiry proof (-m 1 -w 3): crash after 4.2s expires old timestamp and stays PRIMARY
+        session.bootstrap_stack(managed=True, max_restarts=1)
+        st = _wait_for_rm_change(session, 0, timeout=10.0)
+        session.sh(
+            "/system/bin/hamctrl -stop 2>/dev/null; sleep 0.4; "
+            "slay -f aegis_sensor_rm aegis_fallback_ctl ham 2>/dev/null; "
+            "rm -f /tmp/aegis_restart_state.txt; "
+            "/system/bin/ham -vv -f /tmp/ham_win.log >/dev/null 2>&1 & sleep 1; "
+            "/system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 1 -w 3 -f /system/bin/aegis_fallback_ctl >/tmp/rm_win.log 2>&1 & sleep 1.2"
+        )
+        st_win0 = _wait_for_rm_change(session, 0, timeout=10.0)
+        p_win0 = st_win0["sensor_rm"]["pid"]
+        time.sleep(4.2)
+        session.agent_cmd("INJECT_SIGKILL")
+        st_win = _wait_for_rm_change(session, p_win0, timeout=10.0)
+        sliding_window_expired_ok = (
+            st_win["sensor_rm"]["pid"] > 0
+            and st_win["sensor_rm"]["pid"] != p_win0
+            and st_win["fallback_ctl"]["pid"] == 0
+            and (st_win.get("frame") or {}).get("mode") == "PRIMARY"
+        )
+        security_checks["sliding_window_verified"] = sliding_window_expired_ok
+        print(f"[sliding-window] expired_stayed_primary={sliding_window_expired_ok}", flush=True)
+
+        # Clean managed bootstrap for all 10 crash_loop_escalation trials (-m 1 -w 30)
         session.bootstrap_stack(managed=True, max_restarts=1)
         st = _wait_for_rm_change(session, 0, timeout=10.0)
         sc4_results = []
         for t in range(1, trials_per_scenario + 1):
             if t > 1:
-                st = _reset_primary_only(session, max_restarts=1)
+                st = _reset_primary_only(session, max_restarts=1, window_sec=30)
             p1 = st["sensor_rm"]["pid"]
             session.agent_cmd("INJECT_SIGKILL")
             st = _wait_for_rm_change(session, p1, timeout=10.0)
@@ -375,7 +512,7 @@ def run_full_proof_suite(
             frame = st.get("frame") or {}
             if t == 1:
                 fb_read = session.sh_clean("cat /dev/aegis/telemetry")
-                security_checks["fallback_io_read_valid_json"] = "\"mode\":\"SAFE_FALLBACK\"" in fb_read
+                security_checks["fallback_io_read_valid_json"] = '"mode":"SAFE_FALLBACK"' in fb_read
             ok = (
                 st["fallback_ctl"]["pid"] > 0
                 and st["sensor_rm"]["count"] == 0
@@ -392,6 +529,7 @@ def run_full_proof_suite(
                     "fallback_pid": st["fallback_ctl"]["pid"],
                     "mode": frame.get("mode"),
                     "client_crashed": bool(cli.get("crashed", True)),
+                    "last_pulse": cli.get("last_pulse_code"),
                 }
             )
             if t <= 2 or not ok:
@@ -400,14 +538,14 @@ def run_full_proof_suite(
                     t,
                     "escalated" if ok else "failed",
                     st,
-                    f"Budget exhausted -> ham_action_execute(aegis_fallback_ctl pid={st['fallback_ctl']['pid']})",
+                    f"Window budget exhausted -> ham_action_execute(aegis_fallback_ctl pid={st['fallback_ctl']['pid']})",
                 )
         print(f"[4/6] crash_loop_escalation: {sum(1 for r in sc4_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
                 "id": "crash_loop_escalation",
-                "label": "Bounded Crash-Loop Escalation to SAFE_FALLBACK",
-                "qnx_mechanism": "ham_entity_condition_state() + ham_action_execute(aegis_fallback_ctl) -> zero-output hold",
+                "label": "Sliding-Window Crash-Loop Escalation",
+                "qnx_mechanism": "CLOCK_MONOTONIC window + ham_entity_condition_state() + ham_action_execute(aegis_fallback_ctl)",
                 "trials": trials_per_scenario,
                 "baseline_failed": baseline_failures["crash_loop_escalation"],
                 "managed_passed": sum(1 for r in sc4_results if r["passed"]),
@@ -419,7 +557,7 @@ def run_full_proof_suite(
 
         # 5. KILL HAM ITSELF -> Guardian Resurrection + Post-Resurrection Recovery (10 trials)
         all_target_events.extend(session.read_events())
-        collect_ham_log("scenario_4_crash_loop_escalation")
+        collect_ham_log("scenario_4_sliding_window_escalation")
         session.bootstrap_stack(managed=True, max_restarts=50)
         st = _wait_for_rm_change(session, 0, timeout=10.0)
         sc5_results = []
@@ -478,7 +616,7 @@ def run_full_proof_suite(
             }
         )
 
-        # 6. /proc DCMD_PROC_INFO + ConnectServerInfo FD Hygiene Audit (10 trials)
+        # 6. /proc DCMD_PROC_INFO + ConnectServerInfo FD Hygiene Audit vs Naive FD-Leak Baseline (10 trials)
         sc6_results = []
         base_fds = st["ctrl_client"]["fds"]
         for t in range(1, trials_per_scenario + 1):
@@ -509,14 +647,14 @@ def run_full_proof_suite(
                     t,
                     "hygiene_clean" if ok else "failed",
                     st,
-                    f"ConnectServerInfo verified client_fds={st['ctrl_client']['fds']} (expected {base_fds}), 0 orphan servers",
+                    f"ConnectServerInfo verified client_fds={st['ctrl_client']['fds']} (vs naive -L leak {leak_fds_start}->{leak_fds_end}), 0 orphans",
                 )
         print(f"[6/6] procfs_hygiene_audit: {sum(1 for r in sc6_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
                 "id": "procfs_hygiene_audit",
-                "label": "Microkernel /proc & ConnectServerInfo FD Hygiene",
-                "qnx_mechanism": "DCMD_PROC_INFO + ConnectServerInfo() verify 0 leaked FDs and 0 orphan processes",
+                "label": "ConnectServerInfo FD Hygiene vs. Naive Leak",
+                "qnx_mechanism": f"qnx_ha_client.h dup2 constant {base_fds} FDs vs. naive open() leak ({leak_fds_start} -> {leak_fds_end} FDs)",
                 "trials": trials_per_scenario,
                 "baseline_failed": baseline_failures["procfs_hygiene_audit"],
                 "managed_passed": sum(1 for r in sc6_results if r["passed"]),
@@ -545,6 +683,7 @@ def run_full_proof_suite(
             ),
             "security_checks": security_checks,
             "initial_client_fds": initial_client_fds,
+            "naive_leak_fds": {"before": leak_fds_start, "after": leak_fds_end},
             "total_trials": total_trials,
             "total_managed_passed": total_managed_passed,
             "total_baseline_failed": total_baseline_failed,
@@ -555,6 +694,7 @@ def run_full_proof_suite(
         }
 
         (root / "proof_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
+        (root / "ham_tree.json").write_text(json.dumps(ham_tree, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "recorded_timeline.json").write_text(json.dumps(timeline_events, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "target_events.jsonl").write_text(
             "\n".join(json.dumps(e) for e in target_events) + "\n", encoding="utf-8", newline="\n"

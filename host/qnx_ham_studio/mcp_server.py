@@ -10,13 +10,8 @@ from typing import Any
 from . import __version__
 from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
 from .auditor import audit_topology
-from .codegen import (
-    generate_client_scaffold,
-    generate_config_header,
-    generate_launch_script,
-    generate_makefile,
-    generate_resmgr_scaffold,
-)
+from .c_scanner import scan_c_text
+from .codegen import generate_all_scaffold_files
 from .reports import verify_sha256_manifest
 from .schema import load_topology_text
 
@@ -74,6 +69,29 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 }
             },
             "required": ["prompt"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "scan_c_source",
+        "description": (
+            "Static-scan real QNX C/C++ source code against 8 QNX OS 8.0 HAM/ResMgr anti-pattern rules "
+            "(QNXC001-QNXC008: HAMHBEATMIN violation, _IO_STAT/EEXIST circular deadlock, missing SIGKILL on "
+            "CONDHBEATMISSEDHIGH, legacy QNX 7.1 libha usage, and unguarded /dev/* client loops)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source_text": {
+                    "type": "string",
+                    "description": "Raw C/C++ source text to scan.",
+                },
+                "filename": {
+                    "type": "string",
+                    "description": "Optional display filename (default: driver.c).",
+                },
+            },
+            "required": ["source_text"],
             "additionalProperties": False,
         },
     },
@@ -170,19 +188,19 @@ def _call_tool(repo_root: Path, name: str, arguments: dict[str, Any]) -> dict[st
             spec = load_topology_text(yaml_text)
             if not spec.entities:
                 raise ValueError("Topology defines no entities.")
-            rm_id = next((e.id for e in spec.entities if e.kind == "resource_manager"), spec.entities[0].id)
-            cli_id = spec.clients[0].id if spec.clients else "aegis_ctrl_client"
             payload = {
                 "topology": spec.metadata.name,
-                "files": {
-                    "ham_generated_config.h": generate_config_header(spec),
-                    f"{rm_id}.c": generate_resmgr_scaffold(spec),
-                    f"{cli_id}.c": generate_client_scaffold(spec),
-                    "Makefile": generate_makefile(spec),
-                    "launch_qnx_ham.sh": generate_launch_script(spec),
-                },
+                "files": generate_all_scaffold_files(spec),
             }
             return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
+
+        if name == "scan_c_source":
+            source_text = str(arguments.get("source_text", ""))
+            if not source_text.strip():
+                raise ValueError("source_text must not be empty.")
+            filename = str(arguments.get("filename") or "driver.c")[:128]
+            report = scan_c_text(source_text, filename=filename)
+            return {"content": [{"type": "text", "text": json.dumps(report.to_dict(), indent=2)}], "isError": False}
 
         if name == "synthesize_topology":
             prompt = str(arguments.get("prompt", "")).strip()

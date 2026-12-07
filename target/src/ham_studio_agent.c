@@ -4,7 +4,8 @@
  * Uses native QNX OS 8.0 APIs:
  *   - /proc/<pid>/as + devctl(DCMD_PROC_INFO) for microkernel process inspection
  *   - ConnectServerInfo() syscall for open-FD leak verification
- *   - /proc/ham presence check & HAM Guardian resurrection verification
+ *   - Live /proc/ham virtual filesystem introspection (INSPECT_HAM) discovering
+ *     all registered HAM entities, conditions, and actions on any QNX 8.0 target
  *   - Native devctl() fault injection (DCMD_AEGIS_FREEZE_HB, DCMD_AEGIS_TRIGGER_SEGV)
  *   - Hardened TCP JSON-Lines server (:5555) with constant-time auth token (-k /
  *     QNX_HAM_AGENT_TOKEN), socket timeouts, SIGPIPE protection, and one-shot CLI (-c)
@@ -20,6 +21,7 @@
 #include <ha/ham.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,12 +44,66 @@ typedef struct proc_snap {
     int   fd_count;
 } proc_snap_t;
 
+typedef struct json_buf {
+    char  *data;
+    size_t cap;
+    size_t len;
+    int    overflow;
+} json_buf_t;
+
 static volatile sig_atomic_t g_running = 1;
 static char g_auth_token[128] = "";
 
 static void handle_sigterm(int sig) {
     (void)sig;
     g_running = 0;
+}
+
+static void jbuf_init(json_buf_t *jb, char *buf, size_t cap) {
+    jb->data = buf;
+    jb->cap = cap;
+    jb->len = 0;
+    jb->overflow = 0;
+    if (cap > 0) {
+        buf[0] = '\0';
+    }
+}
+
+static void jbuf_appendf(json_buf_t *jb, const char *fmt, ...) {
+    if (jb->overflow || jb->len >= jb->cap) {
+        jb->overflow = 1;
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(jb->data + jb->len, jb->cap - jb->len, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= jb->cap - jb->len) {
+        jb->overflow = 1;
+        jb->len = jb->cap > 0 ? jb->cap - 1 : 0;
+    } else {
+        jb->len += (size_t)n;
+    }
+}
+
+static void jbuf_append_json_str(json_buf_t *jb, const char *s) {
+    jbuf_appendf(jb, "\"");
+    if (s != NULL) {
+        for (const unsigned char *p = (const unsigned char *)s; *p != '\0' && !jb->overflow; ++p) {
+            if (*p == '"' || *p == '\\') {
+                jbuf_appendf(jb, "\\%c", (int)*p);
+            } else if (*p == '\n') {
+                jbuf_appendf(jb, "\\n");
+            } else if (*p == '\r') {
+                jbuf_appendf(jb, "\\r");
+            } else if (*p < 0x20U) {
+                jbuf_appendf(jb, "\\u%04x", (unsigned)*p);
+            } else {
+                jbuf_appendf(jb, "%c", (int)*p);
+            }
+        }
+    }
+    jbuf_appendf(jb, "\"");
 }
 
 static int consttime_eq(const char *a, const char *b) {
@@ -227,6 +283,159 @@ static void inspect_ham_pair(proc_snap_t *daemon_snap, proc_snap_t *guardian_sna
     closedir(proc_dir);
 }
 
+/*
+ * Live QNX OS 8.0 /proc/ham Virtual Filesystem Introspection:
+ * Walks /proc/ham/<entity>/<condition>/<action> to discover ALL active HAM
+ * supervision rules on ANY QNX 8.0 system (zero hardcoding to aegis_*).
+ */
+static int count_proc_ham_entities(void) {
+    DIR *root = opendir("/proc/ham");
+    if (root == NULL) {
+        return 0;
+    }
+    int count = 0;
+    struct dirent *de;
+    while ((de = readdir(root)) != NULL) {
+        if (de->d_name[0] == '.') {
+            continue;
+        }
+        char ent_path[384];
+        snprintf(ent_path, sizeof(ent_path), "/proc/ham/%s", de->d_name);
+        DIR *sub = opendir(ent_path);
+        if (sub != NULL) {
+            closedir(sub);
+            count++;
+        }
+    }
+    closedir(root);
+    return count;
+}
+
+static int read_small_text_file(const char *path, char *buf, size_t cap) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        if (cap > 0) {
+            buf[0] = '\0';
+        }
+        return -1;
+    }
+    ssize_t n = read(fd, buf, cap - 1);
+    close(fd);
+    if (n < 0) {
+        buf[0] = '\0';
+        return -1;
+    }
+    buf[n] = '\0';
+    return (int)n;
+}
+
+static void build_inspect_ham_json(char *out, size_t out_sz) {
+    proc_snap_t s_ham, s_guard;
+    inspect_ham_pair(&s_ham, &s_guard);
+
+    DIR *root = opendir("/proc/ham");
+    if (root == NULL) {
+        snprintf(
+            out,
+            out_sz,
+            "{\"ok\":true,\"proc_ham_mounted\":false,\"ham_pid\":%d,\"guardian_pid\":%d,"
+            "\"entity_count\":0,\"entities\":[]}\n",
+            (int)s_ham.pid,
+            (int)s_guard.pid
+        );
+        return;
+    }
+
+    char root_info[512];
+    (void)read_small_text_file("/proc/ham/.info", root_info, sizeof(root_info));
+
+    json_buf_t jb;
+    jbuf_init(&jb, out, out_sz);
+    jbuf_appendf(
+        &jb,
+        "{\"ok\":true,\"proc_ham_mounted\":true,\"ham_pid\":%d,\"ham_threads\":%d,"
+        "\"guardian_pid\":%d,\"guardian_threads\":%d,\"ham_info\":",
+        (int)s_ham.pid,
+        s_ham.num_threads,
+        (int)s_guard.pid,
+        s_guard.num_threads
+    );
+    jbuf_append_json_str(&jb, root_info);
+    jbuf_appendf(&jb, ",\"entities\":[");
+
+    int ent_count = 0;
+    struct dirent *ede;
+    while ((ede = readdir(root)) != NULL && ent_count < 32 && !jb.overflow) {
+        if (ede->d_name[0] == '.') {
+            continue;
+        }
+        char ent_path[384];
+        snprintf(ent_path, sizeof(ent_path), "/proc/ham/%s", ede->d_name);
+        DIR *edir = opendir(ent_path);
+        if (edir == NULL) {
+            continue;
+        }
+        char info_path[416];
+        char ent_info[512];
+        snprintf(info_path, sizeof(info_path), "%s/.info", ent_path);
+        (void)read_small_text_file(info_path, ent_info, sizeof(ent_info));
+
+        if (ent_count > 0) {
+            jbuf_appendf(&jb, ",");
+        }
+        jbuf_appendf(&jb, "{\"name\":");
+        jbuf_append_json_str(&jb, ede->d_name);
+        jbuf_appendf(&jb, ",\"info\":");
+        jbuf_append_json_str(&jb, ent_info);
+        jbuf_appendf(&jb, ",\"conditions\":[");
+
+        int cond_count = 0;
+        struct dirent *cde;
+        while ((cde = readdir(edir)) != NULL && cond_count < 32 && !jb.overflow) {
+            if (cde->d_name[0] == '.') {
+                continue;
+            }
+            char cond_path[512];
+            snprintf(cond_path, sizeof(cond_path), "%s/%s", ent_path, cde->d_name);
+            DIR *cdir = opendir(cond_path);
+            if (cdir == NULL) {
+                continue;
+            }
+            if (cond_count > 0) {
+                jbuf_appendf(&jb, ",");
+            }
+            jbuf_appendf(&jb, "{\"name\":");
+            jbuf_append_json_str(&jb, cde->d_name);
+            jbuf_appendf(&jb, ",\"actions\":[");
+
+            int act_count = 0;
+            struct dirent *ade;
+            while ((ade = readdir(cdir)) != NULL && act_count < 32 && !jb.overflow) {
+                if (ade->d_name[0] == '.') {
+                    continue;
+                }
+                if (act_count > 0) {
+                    jbuf_appendf(&jb, ",");
+                }
+                jbuf_append_json_str(&jb, ade->d_name);
+                act_count++;
+            }
+            closedir(cdir);
+            jbuf_appendf(&jb, "]}");
+            cond_count++;
+        }
+        closedir(edir);
+        jbuf_appendf(&jb, "]}");
+        ent_count++;
+    }
+    closedir(root);
+    jbuf_appendf(&jb, "],\"entity_count\":%d}\n", ent_count);
+
+    if (jb.overflow) {
+        snprintf(out, out_sz, "{\"ok\":false,\"error\":\"inspect_ham_buffer_overflow\"}\n");
+    }
+}
+
 static void build_status_json(char *out, size_t out_sz) {
     proc_snap_t s_ham, s_guard, s_rm, s_fb, s_cli;
     inspect_ham_pair(&s_ham, &s_guard);
@@ -235,6 +444,7 @@ static void build_status_json(char *out, size_t out_sz) {
     inspect_proc_by_basename("aegis_ctrl_client", &s_cli);
 
     int proc_ham_present = (access("/proc/ham", F_OK) == 0) ? 1 : 0;
+    int ham_entity_count = proc_ham_present ? count_proc_ham_entities() : 0;
     int dev_present = (access(AEGIS_DEFAULT_MOUNT, F_OK) == 0) ? 1 : 0;
 
     aegis_telemetry_frame_t frame;
@@ -249,7 +459,7 @@ static void build_status_json(char *out, size_t out_sz) {
         close(tfd);
     }
 
-    char client_json[512];
+    char client_json[1024];
     read_json_object_file("/tmp/aegis_client_status.json", client_json, sizeof(client_json), "null");
 
     char frame_json[256];
@@ -257,13 +467,14 @@ static void build_status_json(char *out, size_t out_sz) {
         snprintf(
             frame_json,
             sizeof(frame_json),
-            "{\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"%s\",\"sensor_milli\":%d,\"hb\":%u}",
+            "{\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"%s\",\"sensor_milli\":%d,\"hb\":%u,\"config_gain\":%u}",
             (unsigned)frame.seq,
             (int)frame.server_pid,
             (unsigned)frame.generation,
             frame.mode == AEGIS_MODE_SAFE_FALLBACK ? "SAFE_FALLBACK" : "PRIMARY",
             (int)frame.sensor_milli,
-            (unsigned)frame.hb_count
+            (unsigned)frame.hb_count,
+            (unsigned)frame.config_gain
         );
     } else {
         snprintf(frame_json, sizeof(frame_json), "null");
@@ -272,7 +483,7 @@ static void build_status_json(char *out, size_t out_sz) {
     int written = snprintf(
         out,
         out_sz,
-        "{\"proc_ham\":%s,\"dev_mounted\":%s,\"auth_enabled\":%s,"
+        "{\"proc_ham\":%s,\"ham_entity_count\":%d,\"dev_mounted\":%s,\"auth_enabled\":%s,"
         "\"ham\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
         "\"ham_guardian\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
         "\"sensor_rm\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
@@ -280,6 +491,7 @@ static void build_status_json(char *out, size_t out_sz) {
         "\"ctrl_client\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
         "\"frame\":%s,\"client_status\":%s}\n",
         proc_ham_present ? "true" : "false",
+        ham_entity_count,
         dev_present ? "true" : "false",
         g_auth_token[0] != '\0' ? "true" : "false",
         s_ham.count, (int)s_ham.pid, (int)s_ham.ppid, s_ham.num_threads, s_ham.fd_count,
@@ -337,6 +549,10 @@ static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t
 
     if (strcmp(cmd, "STATUS") == 0) {
         build_status_json(resp, resp_sz);
+        return;
+    }
+    if (strcmp(cmd, "INSPECT_HAM") == 0) {
+        build_inspect_ham_json(resp, resp_sz);
         return;
     }
 
@@ -508,7 +724,7 @@ static int serve_tcp(const char *bind_ip, int port) {
         char req[256];
         ssize_t n = recv_line(cfd, req, sizeof(req));
         if (n > 0) {
-            char resp[2048];
+            char resp[8192];
             handle_command(req, 1, resp, sizeof(resp));
             send_all(cfd, resp, strlen(resp));
         }
@@ -572,7 +788,7 @@ int main(int argc, char **argv) {
     }
 
     if (oneshot != NULL) {
-        char resp[2048];
+        char resp[8192];
         handle_command(oneshot, 0, resp, sizeof(resp));
         fputs(resp, stdout);
         return EXIT_SUCCESS;

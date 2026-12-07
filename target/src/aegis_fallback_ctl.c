@@ -95,6 +95,7 @@ static void fill_safe_frame(aegis_telemetry_frame_t *frame) {
     frame->mode = AEGIS_MODE_SAFE_FALLBACK;
     frame->sensor_milli = 0; /* Deterministic zero-output safe hold */
     frame->hb_count = 0;
+    frame->config_gain = 0;
 }
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
@@ -112,7 +113,7 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     int len = snprintf(
         text,
         sizeof(text),
-        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"SAFE_FALLBACK\",\"sensor_milli\":0,\"hb\":0}\n",
+        "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"SAFE_FALLBACK\",\"sensor_milli\":0,\"hb\":0,\"config_gain\":0}\n",
         (unsigned)frame.magic,
         (unsigned)frame.seq,
         (int)frame.server_pid,
