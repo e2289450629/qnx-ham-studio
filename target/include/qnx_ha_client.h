@@ -7,7 +7,8 @@
  * bridges that gap for QNX OS 8.0 with:
  *   - FD-preserving dup2() transparent reopen (zero descriptor drift, zero leaks)
  *   - Thread-safe mutex locking across concurrent worker threads
- *   - ha_attach()-style post-recovery callback hook to re-sync device config
+ *   - ha_attach()-style post-recovery callback hook (honors non-zero failure!)
+ *   - POSIX nanosleep() backoff (safe for >= 1000 ms and strict -std=c11 builds)
  *   - Full recovery-aware wrappers: devctl(), read(), write(), and QNX MsgSend()
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
@@ -21,6 +22,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __QNX__
@@ -33,7 +35,7 @@
  * descriptor slot (while the connection mutex is held), allowing callers to
  * re-apply device configuration, calibration, or pulse subscriptions before
  * the failed I/O operation is transparently retried.
- * Return 0 on success, or non-zero to fail the recovery attempt.
+ * Return 0 on success, or non-zero to fail the recovery attempt and retry.
  */
 typedef int (*qnx_ha_recovery_fn_t)(int fd, void *user_ctx);
 
@@ -52,6 +54,34 @@ typedef struct qnx_ha_conn {
     pthread_mutex_t      lock;
     char                 path[256];
 } qnx_ha_conn_t;
+
+/* Portable millisecond sleep using POSIX nanosleep() (safe for >= 1000 ms and strict C11). */
+static inline void qnx_ha_sleep_ms(int ms) {
+    if (ms <= 0) {
+        return;
+    }
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000);
+    req.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&req, &req) == -1 && errno == EINTR) {
+        /* resume remaining sleep */
+    }
+}
+
+static inline int qnx_ha_reopen_oflags(int oflag) {
+    /* Never pass creation/truncation flags on transparent reconnects */
+    int masked = oflag;
+#ifdef O_CREAT
+    masked &= ~O_CREAT;
+#endif
+#ifdef O_EXCL
+    masked &= ~O_EXCL;
+#endif
+#ifdef O_TRUNC
+    masked &= ~O_TRUNC;
+#endif
+    return masked;
+}
 
 static inline int qnx_ha_is_recoverable_errno(int err) {
     /*
@@ -106,16 +136,16 @@ static inline int qnx_ha_open(
         return -1;
     }
     conn->lock_initialized = 1;
-    conn->oflag = oflag;
+    conn->oflag = qnx_ha_reopen_oflags(oflag);
     conn->enable_recovery = enable_recovery;
     conn->max_retries = (max_retries > 0 && max_retries <= 100) ? max_retries : 1;
     conn->backoff_ms = (backoff_ms >= 10 && backoff_ms <= 10000) ? backoff_ms : 200;
 
-    int fd = open(path, oflag);
+    int fd = open(path, conn->oflag);
     if (fd < 0 && enable_recovery) {
         for (int i = 0; i < conn->max_retries && fd < 0; ++i) {
-            usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
-            fd = open(path, oflag);
+            qnx_ha_sleep_ms(conn->backoff_ms);
+            fd = open(path, conn->oflag);
         }
     }
     conn->fd = fd;
@@ -123,6 +153,16 @@ static inline int qnx_ha_open(
         pthread_mutex_destroy(&conn->lock);
         conn->lock_initialized = 0;
     }
+    return fd;
+}
+
+static inline int qnx_ha_get_fd(qnx_ha_conn_t *conn) {
+    if (conn == NULL || !conn->lock_initialized) {
+        return -1;
+    }
+    pthread_mutex_lock(&conn->lock);
+    int fd = conn->fd;
+    pthread_mutex_unlock(&conn->lock);
     return fd;
 }
 
@@ -149,6 +189,7 @@ static inline int qnx_ha_reopen_locked(qnx_ha_conn_t *conn) {
         return -1;
     }
     int orig_fd = conn->fd;
+    int last_err = EIO;
     for (int attempt = 1; attempt <= conn->max_retries; ++attempt) {
         int fresh = open(conn->path, conn->oflag);
         if (fresh >= 0) {
@@ -160,18 +201,29 @@ static inline int qnx_ha_reopen_locked(qnx_ha_conn_t *conn) {
                     return -1;
                 }
                 close(fresh);
+#ifdef O_CLOEXEC
+                if ((conn->oflag & O_CLOEXEC) != 0) {
+                    (void)fcntl(orig_fd, F_SETFD, FD_CLOEXEC);
+                }
+#endif
             }
             conn->fd = orig_fd;
             conn->reopen_count++;
             if (conn->recovery_cb != NULL) {
-                if (conn->recovery_cb(conn->fd, conn->recovery_ctx) == 0) {
-                    conn->recovery_cb_count++;
+                errno = 0;
+                if (conn->recovery_cb(conn->fd, conn->recovery_ctx) != 0) {
+                    last_err = (errno != 0) ? errno : EIO;
+                    qnx_ha_sleep_ms(conn->backoff_ms);
+                    continue;
                 }
+                conn->recovery_cb_count++;
             }
             return attempt;
         }
-        usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
+        last_err = errno;
+        qnx_ha_sleep_ms(conn->backoff_ms);
     }
+    errno = last_err;
     return -1;
 }
 
@@ -200,11 +252,23 @@ static inline ssize_t qnx_ha_read(
     if (recovered_out != NULL) {
         *recovered_out = 0;
     }
-    if (conn == NULL || !conn->lock_initialized || conn->fd < 0) {
+    if (nbytes == 0) {
+        return 0;
+    }
+    if (buf == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (conn == NULL || !conn->lock_initialized) {
         errno = EBADF;
         return -1;
     }
     pthread_mutex_lock(&conn->lock);
+    if (conn->fd < 0) {
+        pthread_mutex_unlock(&conn->lock);
+        errno = EBADF;
+        return -1;
+    }
     ssize_t n = read(conn->fd, buf, nbytes);
     if (n > 0) {
         pthread_mutex_unlock(&conn->lock);
@@ -218,9 +282,10 @@ static inline ssize_t qnx_ha_read(
         return -1;
     }
     int total_attempts = 0;
-    for (int round = 0; round < 4; ++round) {
+    for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
+            err = errno;
             break;
         }
         total_attempts += attempts;
@@ -236,7 +301,7 @@ static inline ssize_t qnx_ha_read(
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
+        qnx_ha_sleep_ms(conn->backoff_ms);
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -256,11 +321,23 @@ static inline ssize_t qnx_ha_write(
     if (recovered_out != NULL) {
         *recovered_out = 0;
     }
-    if (conn == NULL || !conn->lock_initialized || conn->fd < 0) {
+    if (nbytes == 0) {
+        return 0;
+    }
+    if (buf == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (conn == NULL || !conn->lock_initialized) {
         errno = EBADF;
         return -1;
     }
     pthread_mutex_lock(&conn->lock);
+    if (conn->fd < 0) {
+        pthread_mutex_unlock(&conn->lock);
+        errno = EBADF;
+        return -1;
+    }
     ssize_t n = write(conn->fd, buf, nbytes);
     if (n >= 0) {
         pthread_mutex_unlock(&conn->lock);
@@ -274,9 +351,10 @@ static inline ssize_t qnx_ha_write(
         return -1;
     }
     int total_attempts = 0;
-    for (int round = 0; round < 4; ++round) {
+    for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
+            err = errno;
             break;
         }
         total_attempts += attempts;
@@ -292,7 +370,7 @@ static inline ssize_t qnx_ha_write(
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
+        qnx_ha_sleep_ms(conn->backoff_ms);
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -315,10 +393,14 @@ static inline int qnx_ha_devctl(
     if (recovered_out != NULL) {
         *recovered_out = 0;
     }
-    if (conn == NULL || !conn->lock_initialized || conn->fd < 0) {
+    if (conn == NULL || !conn->lock_initialized) {
         return EBADF;
     }
     pthread_mutex_lock(&conn->lock);
+    if (conn->fd < 0) {
+        pthread_mutex_unlock(&conn->lock);
+        return EBADF;
+    }
     int rc = devctl(conn->fd, dcmd, data_ptr, n_bytes, dev_info_ptr);
     if (rc == EOK) {
         pthread_mutex_unlock(&conn->lock);
@@ -331,12 +413,10 @@ static inline int qnx_ha_devctl(
     }
 
     int total_attempts = 0;
-    for (int round = 0; round < 4; ++round) {
+    for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
-            conn->fail_count++;
-            pthread_mutex_unlock(&conn->lock);
-            return rc;
+            break;
         }
         total_attempts += attempts;
         rc = devctl(conn->fd, dcmd, data_ptr, n_bytes, dev_info_ptr);
@@ -350,7 +430,7 @@ static inline int qnx_ha_devctl(
         if (!qnx_ha_is_recoverable_errno(rc)) {
             break;
         }
-        usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
+        qnx_ha_sleep_ms(conn->backoff_ms);
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;
@@ -371,11 +451,16 @@ static inline long qnx_ha_msgsend(
     if (recovered_out != NULL) {
         *recovered_out = 0;
     }
-    if (conn == NULL || !conn->lock_initialized || conn->fd < 0) {
+    if (conn == NULL || !conn->lock_initialized) {
         errno = EBADF;
         return -1;
     }
     pthread_mutex_lock(&conn->lock);
+    if (conn->fd < 0) {
+        pthread_mutex_unlock(&conn->lock);
+        errno = EBADF;
+        return -1;
+    }
     long rc = MsgSend(conn->fd, smsg, sbytes, rmsg, rbytes);
     if (rc != -1) {
         pthread_mutex_unlock(&conn->lock);
@@ -389,9 +474,10 @@ static inline long qnx_ha_msgsend(
         return -1;
     }
     int total_attempts = 0;
-    for (int round = 0; round < 4; ++round) {
+    for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
+            err = errno;
             break;
         }
         total_attempts += attempts;
@@ -407,7 +493,7 @@ static inline long qnx_ha_msgsend(
         if (!qnx_ha_is_recoverable_errno(err)) {
             break;
         }
-        usleep((useconds_t)((uint64_t)conn->backoff_ms * 1000ULL));
+        qnx_ha_sleep_ms(conn->backoff_ms);
     }
     if (recovered_out != NULL) {
         *recovered_out = total_attempts;

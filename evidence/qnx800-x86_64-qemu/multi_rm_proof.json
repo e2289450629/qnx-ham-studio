@@ -1,0 +1,128 @@
+{
+  "topology": "adas-multi-rm-ha",
+  "generated_at": "2026-12-07T12:51:24.474975+00:00",
+  "target": "QNX qnx-ham-target 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU x86_64)",
+  "passed": true,
+  "entity_count_before": 2,
+  "entity_count_after": 2,
+  "ham_pid": 4960258,
+  "guardian_pid": 4968469,
+  "kill_entity_response": {
+    "ok": true,
+    "action": "KILL_ENTITY",
+    "entity": "radar_sensor_rm",
+    "target_pid": 4976658
+  },
+  "radar_sensor_rm": {
+    "pid_before": 4976658,
+    "pid_after": 5029906,
+    "self_healed": true,
+    "client_before": {
+      "client": "adas_fusion_planner",
+      "client_pid": 4984855,
+      "orig_fd": 3,
+      "cur_fd": 3,
+      "fd_preserved": true,
+      "ok_frames": 5,
+      "reopen_count": 0,
+      "recovery_cb_count": 0
+    },
+    "client_after": {
+      "client": "adas_fusion_planner",
+      "client_pid": 4984855,
+      "orig_fd": 3,
+      "cur_fd": 3,
+      "fd_preserved": true,
+      "ok_frames": 16,
+      "reopen_count": 1,
+      "recovery_cb_count": 1
+    }
+  },
+  "brake_actuator_rm": {
+    "pid_before": 4976660,
+    "pid_after": 4976660,
+    "unaffected": true,
+    "client_before": {
+      "client": "brake_safety_monitor",
+      "client_pid": 4984856,
+      "orig_fd": 3,
+      "cur_fd": 3,
+      "fd_preserved": true,
+      "ok_frames": 6,
+      "reopen_count": 0,
+      "recovery_cb_count": 0
+    },
+    "client_after": {
+      "client": "brake_safety_monitor",
+      "client_pid": 4984856,
+      "orig_fd": 3,
+      "cur_fd": 3,
+      "fd_preserved": true,
+      "ok_frames": 17,
+      "reopen_count": 0,
+      "recovery_cb_count": 0
+    }
+  },
+  "reverse_discovered_audit": {
+    "passed": true,
+    "error_count": 0,
+    "warning_count": 0,
+    "entity_count": 2,
+    "client_count": 2
+  },
+  "exported_yaml": "apiVersion: qnx-ham-studio/v1\nmetadata:\n  name: discovered-adas-multi-rm\n  target: qnx800-x86_64-qemu\n  description: Reverse-discovered from live QNX OS 8.0 /proc/ham (HAM PID 4960258,\n    Guardian PID 4968469).\nham:\n  binary: /system/bin/ham\n  guardian: true\n  verbosity: 2\nentities:\n- id: brake_actuator_rm\n  name: brake_actuator_rm\n  kind: resource_manager\n  mount_path: /dev/aegis/brake_actuator_rm\n  binary: /system/bin/brake_actuator_rm\n  args:\n  - -p\n  - /dev/aegis/brake_actuator_rm\n  self_attach: true\n  heartbeat:\n    enabled: true\n    interval_ms: 1000\n    low_missed: 1\n    high_missed: 2\n  recovery:\n    on_abnormal_death:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: false\n      escalate_to: null\n    on_heartbeat_missed:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: false\n      escalate_to: null\n- id: radar_sensor_rm\n  name: radar_sensor_rm\n  kind: resource_manager\n  mount_path: /dev/aegis/radar_sensor_rm\n  binary: /system/bin/radar_sensor_rm\n  args:\n  - -p\n  - /dev/aegis/radar_sensor_rm\n  self_attach: true\n  heartbeat:\n    enabled: true\n    interval_ms: 1000\n    low_missed: 1\n    high_missed: 2\n  recovery:\n    on_abnormal_death:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: false\n      escalate_to: null\n    on_heartbeat_missed:\n      action: restart\n      max_restarts: 2\n      window_sec: 30\n      notify_pulse: false\n      escalate_to: null\nclients:\n- id: brake_actuator_rm_client\n  binary: /system/bin/brake_actuator_rm_client\n  target_entity: brake_actuator_rm\n  target_path: /dev/aegis/brake_actuator_rm\n  use_ha_reopen: true\n  recovery_retries: 10\n  retry_backoff_ms: 250\n  poll_interval_ms: 200\n- id: radar_sensor_rm_client\n  binary: /system/bin/radar_sensor_rm_client\n  target_entity: radar_sensor_rm\n  target_path: /dev/aegis/radar_sensor_rm\n  use_ha_reopen: true\n  recovery_retries: 10\n  retry_backoff_ms: 250\n  poll_interval_ms: 200\n",
+  "proc_ham_tree_after": {
+    "ok": true,
+    "proc_ham_mounted": true,
+    "ham_pid": 4960258,
+    "ham_threads": 8,
+    "guardian_pid": 4968469,
+    "guardian_threads": 1,
+    "ham_info": "Ham Pid            : 4960258\nGuardian Pid       : 4968469\nHam Start Time     : 2026/12/07 12:51:17:19586916\nHam Failures       : 0\nGuardian Failures  : 0\nNum Entities       : 2\nNum Conditions     : 4\nNum Actions        : 8\nNum Fail Actions   : 2\nCurrent Verbosity  : 2\nHeartBeat Handling : active\n",
+    "entities": [
+      {
+        "name": "brake_actuator_rm",
+        "pid": 4976660,
+        "info": "Path            : brake_actuator_rm\nEntity Pid      : 4976660\nNum conditions  : 2\nEntity type     : ATTACHEDSELF\nStats:\nHeartBeat Period: 1.000000000s\nHB Low Mark     : 1\nHB High Mark    : 2\nHBs Missed      : 0\nHeartBeat State : HEALTHY\nCreated         : 2026/12/07 12:51:20:403786091\nNum Restarts    : 0\n",
+        "conditions": [
+          {
+            "name": "on_death",
+            "actions": [
+              "restart_primary",
+              "wait_mount"
+            ]
+          },
+          {
+            "name": "on_hb_missed_high",
+            "actions": [
+              "log_hb_miss",
+              "kill_frozen_rm"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "radar_sensor_rm",
+        "pid": 5029906,
+        "info": "Path            : radar_sensor_rm\nEntity Pid      : 5029906\nNum conditions  : 2\nEntity type     : ATTACHEDSELF\nStats:\nHeartBeat Period: 1.000000000s\nHB Low Mark     : 1\nHB High Mark    : 2\nHBs Missed      : 0\nHeartBeat State : HEALTHY\nCreated         : 2026/12/07 12:51:22:157705970\nNum Restarts    : 0\n",
+        "conditions": [
+          {
+            "name": "on_death",
+            "actions": [
+              "restart_primary",
+              "wait_mount"
+            ]
+          },
+          {
+            "name": "on_hb_missed_high",
+            "actions": [
+              "log_hb_miss",
+              "kill_frozen_rm"
+            ]
+          }
+        ]
+      }
+    ],
+    "entity_count": 2
+  }
+}

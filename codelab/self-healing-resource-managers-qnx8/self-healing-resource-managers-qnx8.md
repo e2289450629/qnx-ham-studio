@@ -20,13 +20,13 @@ In safety-critical automotive, medical, and robotics systems, crashing drivers m
 In this codelab, you will build and verify a complete self-healing microkernel architecture on **QNX OS 8.0 in QEMU** using QNX's native **High Availability Manager (`ham`, `libham`, and `/proc/ham`)**:
 
 * Install the QNX SDP 8.0 HAM package (`com.qnx.qnx800.target.os_services.ham`) and pack `/system/bin/ham` into a QEMU image with `mkqnximage`.
-* Write a C11 Resource Manager (`/dev/aegis/telemetry`) that self-attaches to HAM (`ham_attach_self`), emits liveness heartbeats (`ham_heartbeat`) compliant with QNX 8.0's `HAMHBEATMIN` (1000 ms) rule, and tracks crash budgets with a `CLOCK_MONOTONIC` sliding window.
-* Avoid two real-world QNX 8.0 pitfalls: the `_IO_STAT` vs. `EEXIST` circular wait on `ham_action_waitfor()`, and attaching `ham_action_notify_pulse()` without disturbing `restart_primary` after dropping `PROCMGR_AID_SPAWN`.
-* Recover a deadlocked Resource Manager via `CONDHBEATMISSEDHIGH` + `ham_action_notify_signal(SIGKILL)` and receive live microkernel Pulses (`ChannelCreate` + `MsgReceivePulse`).
+* Write a C11 Resource Manager (`/dev/aegis/telemetry`) that self-attaches to HAM (`ham_attach_self`), emits liveness heartbeats (`ham_heartbeat`) compliant with QNX 8.0's `HAMHBEATMIN` (1000 ms) rule, registers `CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_condition_state()` (`HEALTHY -> DEGRADED`), and `ham_condition_raise()` (sensor drift), and tracks crash budgets with a `CLOCK_MONOTONIC` sliding window.
+* Avoid real-world QNX 8.0 pitfalls: the `_IO_STAT` vs. `EEXIST` circular wait on `ham_action_waitfor()`, attaching `ham_action_notify_pulse()` without disturbing `restart_primary` after dropping `PROCMGR_AID_SPAWN`, and keeping `ChannelCreate(0)` public so HAM can deliver pulses.
+* Recover a deadlocked Resource Manager via `CONDHBEATMISSEDHIGH` + `ham_action_notify_signal(SIGKILL)` and wake the client immediately via `ChannelCreate` + `MsgReceivePulse` + `pthread_cond_timedwait(CLOCK_MONOTONIC)`.
 * Escalate sliding-window crash loops into a deterministic zero-output fallback Resource Manager (`ham_action_execute`).
-* Keep a control client alive with zero crashes, stateful config re-sync (`qnx_ha_set_recovery_cb()`), and zero file-descriptor leaks using thread-safe `open()` + `dup2()` verified through `DCMD_PROC_INFO` and `ConnectServerInfo()`.
+* Keep a control client alive with zero crashes, stateful config re-sync (`qnx_ha_set_recovery_cb()`), and zero file-descriptor leaks using thread-safe `open()` + `dup2()` (`qnx_ha_client.h`, our Apache-2.0 QNX 8.0 replacement for legacy QNX 7.1 `libha`) verified through `DCMD_PROC_INFO` and `ConnectServerInfo()`.
 * **Kill `/system/bin/ham` itself with `SIGKILL`** and watch QNX HAM's built-in **Guardian** promote itself into the new HAM daemon while keeping all supervision intact.
-* Introspect `/proc/ham` live (`qnx-ham inspect`), scan C/C++ drivers (`qnx-ham scan`), and enforce HA invariants in CI using [QNX-HAM Studio](https://github.com/e2289450629/qnx-ham-studio) (Apache-2.0).
+* Validate `mkqnximage` / IFS buildfiles (`qnx-ham check-image`), introspect `/proc/ham` live (`qnx-ham inspect`), scan C/C++ drivers (`qnx-ham scan`, 12 rules + SARIF 2.1.0), and enforce HA invariants in CI using [QNX-HAM Studio](https://github.com/e2289450629/qnx-ham-studio) (Apache-2.0).
 
 ### What you'll need
 
@@ -89,11 +89,11 @@ This builds five zero-warning, hardened C11 binaries for `gcc_ntox86_64` (pass `
 
 | Binary | QNX 8.0 APIs Used | Role |
 |---|---|---|
-| `aegis_sensor_rm` | `resmgr_attach`, `dispatch_block`, `ham_attach_self`, `ham_condition`, `ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_heartbeat`, `procmgr_ability`, `ConnectClientInfoExt` | Primary telemetry Resource Manager at `/dev/aegis/telemetry` with `CLOCK_MONOTONIC` sliding-window escalation |
+| `aegis_sensor_rm` | `resmgr_attach`, `dispatch_block`, `ham_attach_self`, `ham_condition`, `ham_condition_state`, `ham_condition_raise`, `ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_heartbeat`, `procmgr_ability`, `ConnectClientInfoExt` | Primary telemetry Resource Manager at `/dev/aegis/telemetry` with `CLOCK_MONOTONIC` sliding-window escalation |
 | `aegis_fallback_ctl` | `resmgr_attach`, `iofunc_devctl_default`, `procmgr_ability` | Zero-output safe-hold Resource Manager launched on escalation |
-| `aegis_ctrl_client` | `ChannelCreate`, `MsgReceivePulse`, `devctl`, `open`, `dup2` (`qnx_ha_client.h`) | Event-driven HA client receiving HAM Pulses and re-syncing config via post-recovery callbacks |
-| `ham_studio_agent` | `/proc/<pid>/as` (`DCMD_PROC_INFO`), `ConnectServerInfo()`, `/proc/ham` tree introspection | On-target microkernel auditor and authenticated TCP `:5555` chaos bridge |
-| `test_qnx_ha_client` | `qnx_ha_client.h` (`pthread_mutex_t`, `dup2`, recovery callbacks) | Standalone on-target C11 unit test binary |
+| `aegis_ctrl_client` | `ChannelCreate`, `MsgReceivePulse`, `pthread_cond_timedwait(CLOCK_MONOTONIC)`, `devctl`, `open`, `dup2` (`qnx_ha_client.h`) | Event-driven HA client waking immediately on HAM Pulses (`10/11/12/13/14`) and re-syncing config via post-recovery callbacks |
+| `ham_studio_agent` | `/proc/<pid>/as` (`DCMD_PROC_INFO`), `ConnectServerInfo()`, `/proc/ham` tree introspection, `KILL_ENTITY`, `INJECT_RAISE_FAULT` | Universal on-target microkernel auditor and authenticated TCP `:5555` chaos bridge |
+| `test_qnx_ha_client` | `qnx_ha_client.h` (`pthread_mutex_t`, `dup2`, recovery callbacks, `write`, failure propagation) | Standalone C11 unit test binary (runs on QNX 8.0 and Linux CI) |
 
 ---
 
@@ -122,9 +122,10 @@ bin/ham_studio_agent=/path/to/qnx-ham-studio/target/build/gcc_ntox86_64/ham_stud
 bin/test_qnx_ha_client=/path/to/qnx-ham-studio/target/build/gcc_ntox86_64/test_qnx_ha_client
 ```
 
-Rebuild the disk image:
+Validate your `system_files.custom` snippet before flashing with `qnx-ham check-image local/snippets/system_files.custom --strict` (catches missing `libham.so.2`, missing `libham.so` symlink, missing `ham`/`hamctrl`, or legacy `libha.so`), then rebuild the disk image:
 
 ```bash
+qnx-ham check-image local/snippets/system_files.custom --strict
 mkqnximage --build
 ```
 
@@ -214,33 +215,37 @@ Notice:
 * `aegis_sensor_rm` now has a **new PID** and `gen: 2`.
 * `aegis_ctrl_client` has the **exact same PID**, `crashed: false`, `orig_fd: 3 == cur_fd: 3`, `fds: 4` (zero FD leak), `reopen_count: 1`, `recovery_cb_count: 1` (re-synced `last_config_gain: 250`), and `pulse_rx_count: 1` (`last_pulse_code: "AEGIS_PULSE_RM_DEATH"`).
 
-### Exercise 2: Freeze Heartbeats (Deadlock Detection)
+### Exercise 2: Trigger `CONDSTATE` / `CONDRAISE` and Freeze Heartbeats (Deadlock Detection)
 ```sh
+/system/bin/ham_studio_agent -c INJECT_RAISE_FAULT
 /system/bin/ham_studio_agent -c INJECT_DEADLOCK
 sleep 4
 /system/bin/ham_studio_agent -c STATUS
 ```
-Inspect `/tmp/ham.log`. You will see QNX HAM escalate from low severity to high severity, send `SIGKILL` (`9`) to the frozen PID, deliver Pulse `11` (`AEGIS_PULSE_HB_MISSED`) and Pulse `10` (`AEGIS_PULSE_RM_DEATH`), and restart `/dev/aegis/telemetry`:
+Inspect `/tmp/ham.log`. First, `DCMD_AEGIS_RAISE_FAULT` triggers `ham_entity_condition_state(DEGRADED)` (Pulse `13`) and `ham_entity_condition_raise(DRIFT)` (Pulse `14`). Next, freezing heartbeats causes QNX HAM to fire `CONDHBEATMISSEDHIGH`, deliver Pulse `11` (`AEGIS_PULSE_HB_MISSED`) and `SIGKILL` (`9`), and restart `/dev/aegis/telemetry` with Pulse `10` (`AEGIS_PULSE_RM_DEATH`):
 
 ```text
-36.922777344s: Ham: Entity aegis_sensor_rm missed heartbeat: severity low
-37.923170654s: Ham: Entity aegis_sensor_rm missed heartbeat: severity high
-37.924616132s: User: aegis_sensor_rm/on_hb_missed_high/log_hb_miss: CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL
-37.924878937s: Ham: Notify signal signum/code/value:9/0/0 to pid: 3588114
-37.925130469s: Ham: Notify pulse code/value:11/30 to pid/chid: 3436565/1
-37.926599373s: Ham: Entity "aegis_sensor_rm" with pid: 3588114 died
-37.929834427s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -e aegis_sensor_rm -i 1000 -l 1 -h 2 -m 50 -w 30 -f /system/bin/aegis_fallback_ctl -N 3436565 -C 1 -F
-37.937716069s: Ham: Notify pulse code/value:10/30 to pid/chid: 3436565/1
+40.486219720s: User: aegis_sensor_rm/on_state_degraded/log_state_degraded: CONDSTATE HEALTHY->DEGRADED transition reported to HAM
+Notify pulse code/value:13/31 to pid/chid: 3801109/1
+40.487427255s: Ham: Entity Condition Raised: aegis_sensor_rm
+40.488329054s: User: aegis_sensor_rm/on_fault_raised/log_fault_raised: CONDRAISE internal sensor drift fault reported to HAM
+Notify pulse code/value:14/2 to pid/chid: 3801109/1
+...
+41.711081582s: Ham: Entity "aegis_sensor_rm" with pid: 3956754 died
+41.712026732s: User: aegis_sensor_rm/on_death/log_restart: CONDDEATH detected; restarting primary Resource Manager
+41.714880312s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -e aegis_sensor_rm -i 1000 -l 1 -h 2 -m 50 -w 30 -f /system/bin/aegis_fallback_ctl -N 3801109 -C 1 -F
+41.721992035s: Ham: Notify pulse code/value:10/31 to pid/chid: 3801109/1
 ```
 
 ### Exercise 3: Exhaust Sliding-Window Budget -> `SAFE_FALLBACK` Escalation
 Inject crashes within the `window_sec` window until starts exceed `max_restarts`. HAM calls `ham_action_execute()` to spawn `aegis_fallback_ctl` on the exact same `/dev/aegis/telemetry` path and delivers Pulse `12` (`AEGIS_PULSE_ESCALATED`):
 
 ```text
-28.009263532s: User: aegis_sensor_rm/on_death/log_escalate: Restart budget exhausted; escalating to safe fallback
-28.009470928s: Ham: Executing: /system/bin/aegis_fallback_ctl -p /dev/aegis/telemetry
-28.012140627s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
-28.015789865s: Ham: Notify pulse code/value:12/2 to pid/chid: 3862549/1
+25.525713541s: Ham: Entity "aegis_sensor_rm" with pid: 4653074 died
+25.527112607s: User: aegis_sensor_rm/on_death/log_escalate: Restart budget exhausted; escalating to safe fallback
+25.527294333s: Ham: Executing: /system/bin/aegis_fallback_ctl -p /dev/aegis/telemetry
+25.530015632s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+25.533905169s: Ham: Notify pulse code/value:12/2 to pid/chid: 4247573/1
 ```
 
 `aegis_ctrl_client` transparently reconnects over the exact same file descriptor slot (`dup2`) and switches cleanly to `mode: "SAFE_FALLBACK"` with `sensor_milli: 0`.
@@ -251,7 +256,7 @@ Inject crashes within the `window_sec` window until starts exceed `max_restarts`
 sleep 2
 /system/bin/ham_studio_agent -c STATUS
 ```
-Observe the Guardian's original PID become the new 8-thread HAM daemon while spawning a brand-new Guardian mirror PID (verified in our 120-trial evidence: killed HAM `4423682` -> Guardian `4431892` promoted to HAM and spawned Guardian `4476930`). Kill `aegis_sensor_rm` again right afterward to prove supervision survived HAM's own death.
+Observe the Guardian's original PID become the new 8-thread HAM daemon while spawning a brand-new Guardian mirror PID (verified across 10 consecutive HAM kills in our 120-trial evidence: `4726786 -> 4734996 -> ... -> 4845570`, spawning Guardian `4853780` and recovering RM `4857874`). Kill any entity via generic `/system/bin/ham_studio_agent -c "KILL_ENTITY aegis_sensor_rm"` right afterward to prove supervision survived HAM's own death.
 
 ---
 
@@ -260,19 +265,23 @@ Duration: 4:00
 
 Even on developer laptops or CI runners **without QNX SDP 8.0 installed**, you can scan real QNX C/C++ codebases, audit declarative topologies, generate multi-RM C11 scaffolds, and inspect captured QNX 8.0 sessions.
 
-### 1. Static-Scan Real QNX C/C++ Source Code
+### 1. Static-Scan Real QNX C/C++ Source Code & Check IFS Images (SARIF 2.1.0 + JUnit)
 ```bash
 qnx-ham scan target/src --strict
-qnx-ham scan examples/flawed_lidar_driver.c
+qnx-ham scan examples/flawed_lidar_driver.c --sarif /tmp/lidar.sarif --junit /tmp/lidar.xml
+qnx-ham check-image examples/valid_system_files.custom --strict
+qnx-ham check-image examples/flawed_system_files.custom
 ```
-`target/src` passes with `0` errors; `examples/flawed_lidar_driver.c` exits `1` and flags `QNXC008` (legacy `<ha/ha.h>`), `QNXC001` (`< HAMHBEATMIN`), `QNXC003` (inverted watermarks), `QNXC002` (main-thread `waitfor` deadlock), `QNXC005` (missing `SIGKILL` on `CONDHBEATMISSEDHIGH`), and `QNXC006` (missing `ham_action_fail_execute()`).
+`target/src` passes with `0` errors; `examples/flawed_lidar_driver.c` exits `1` and flags 10 QNX 8.0 rules (`QNXC001`–`QNXC012`), including legacy QNX 7.1 `<ha/ha.h>` (`QNXC008`), sub-`HAMHBEATMIN` (`QNXC001`), dangling `_RESMGR_PTR` stack buffers (`QNXC009`), `ham_action_restart()` after `PROCMGR_AID_SPAWN` denial (`QNXC010`), Linux `/proc/<pid>/fd` paths (`QNXC011`), and `ChannelCreate(_NTO_CHF_PRIVATE)` blocking HAM pulses (`QNXC012`).
 
-### 2. Catch YAML SPOF Bugs and Generate Multi-Entity C11 Scaffolds
+### 2. Catch YAML SPOF Bugs and Generate Multi-Entity & Black-Box C11 Scaffolds
 ```bash
-qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/fixed.yaml
+qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/fixed.yaml --sarif /tmp/audit.sarif
 qnx-ham audit /tmp/fixed.yaml --strict
 qnx-ham generate topologies/adas-multi-rm-ha.yaml --out /tmp/adas-scaffold
+qnx-ham generate topologies/blackbox-external-ha.yaml --out /tmp/blackbox-scaffold
 ```
+Both generated scaffolds compile with `0` warnings via `qcc` for `x86_64` and `aarch64le`. In our live 2-RM ADAS proof (`evidence/qnx800-x86_64-qemu/multi_rm_proof.json`), `KILL_ENTITY radar_sensor_rm` healed `radar_sensor_rm` (`4976658 -> 5029906`) while `brake_actuator_rm` (`4976660 == 4976660`) and `brake_safety_monitor` (`reopen_count == 0`) stayed completely uninterrupted.
 
 ### 3. Reverse-Discover Live `/proc/ham` and Launch the Workbench
 ```bash
@@ -291,10 +300,11 @@ Duration: 1:00
 You have built, crashed, scanned, and verified a self-healing QNX OS 8.0 microkernel architecture end to end:
 
 * Installed `com.qnx.qnx800.target.os_services.ham` and configured HAM + Guardian mirroring in QEMU.
-* Used native QNX 8.0 `libham` conditions (`CONDDEATH`, `CONDHBEATMISSEDHIGH`), actions (`ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_action_waitfor`), `ChannelCreate`/`MsgReceivePulse`, `/proc/ham` introspection, and microkernel inspection (`DCMD_PROC_INFO`, `ConnectServerInfo`).
-* Kept clients alive with zero crashes, stateful config recovery callbacks, and constant file descriptor counts via thread-safe `qnx_ha_client.h` (`open()` + `dup2()`).
-* Automated 8-rule C/C++ scanning (`qnx-ham scan`), 12-rule YAML SPOF auditing (`qnx-ham audit`), and multi-entity C11 scaffolding (`qnx-ham generate`).
+* Used native QNX 8.0 `libham` conditions (`CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_condition_state`, `ham_condition_raise`, `CONDABNORMALDEATH`), actions (`ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_notify_pulse`, `ham_action_waitfor`), `ChannelCreate`/`MsgReceivePulse` event-driven wakeup, `/proc/ham` introspection, and microkernel inspection (`DCMD_PROC_INFO`, `ConnectServerInfo`).
+* Kept clients alive with zero crashes, stateful config recovery callbacks, and constant file descriptor counts via thread-safe `qnx_ha_client.h` (`open()` + `dup2()` — see [docs/QNX_HA_CLIENT.md](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/QNX_HA_CLIENT.md)).
+* Automated 12-rule C/C++ scanning (`qnx-ham scan`), 6-rule IFS image checking (`qnx-ham check-image`), 12-rule YAML SPOF auditing (`qnx-ham audit`), SARIF 2.1.0 + JUnit XML exports, and multi-entity + black-box C11 scaffolding (`qnx-ham generate`).
 
 ### Further reading
-* [QNX-HAM Studio Repository & 120-Trial Proof Evidence](https://github.com/e2289450629/qnx-ham-studio)
+* [QNX-HAM Studio Repository & 120-Trial + 2-RM Proof Evidence](https://github.com/e2289450629/qnx-ham-studio)
+* [Migrating from QNX 7.1 `libha` to QNX 8.0 (`qnx_ha_client.h`)](https://github.com/e2289450629/qnx-ham-studio/blob/main/docs/QNX_HA_CLIENT.md)
 * [QNX OS 8.0 High Availability Framework Documentation](https://www.qnx.com/developers/docs/8.0/)

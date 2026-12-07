@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="QNX-HAM Studio Logo Mark">
+  <!-- Cold Slate Avionics Frame (docs/VISUAL_BASELINE.md) -->
+  <rect x="8" y="8" width="240" height="240" rx="28" fill="#0D1117" stroke="#253041" stroke-width="4" />
+  <rect x="22" y="22" width="212" height="212" rx="18" fill="#121821" stroke="#3B4D66" stroke-width="2" />
+
+  <!-- Corner Microkernel Registration Ticks -->
+  <path d="M 38 54 L 38 38 L 54 38" fill="none" stroke="#4DA3FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 218 54 L 218 38 L 202 38" fill="none" stroke="#4DA3FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 38 202 L 38 218 L 54 218" fill="none" stroke="#18B89A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 218 202 L 218 218 L 202 218" fill="none" stroke="#18B89A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Guardian Dual-Ring Shield Arc (Instrument Blue #4DA3FF + Signal Teal #18B89A) -->
+  <path d="M 128 48 L 194 76 L 194 134 C 194 176 164 202 128 214 C 92 202 62 176 62 134 L 62 76 Z" fill="#141C27" stroke="#18B89A" stroke-width="5" stroke-linejoin="round" />
+  <path d="M 128 60 L 182 83 L 182 132 C 182 167 157 189 128 200" fill="none" stroke="#4DA3FF" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round" />
+
+  <!-- Precision HAM Heartbeat Pulse Waveform -->
+  <path d="M 78 130 L 100 130 L 114 96 L 132 162 L 146 116 L 158 130 L 178 130" fill="none" stroke="#18B89A" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Active Microkernel Pulse Node -->
+  <circle cx="178" cy="130" r="6" fill="#4DA3FF" />
+  <circle cx="78" cy="130" r="5" fill="#18B89A" />
+</svg>

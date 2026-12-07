@@ -1,408 +1,429 @@
-{"ts_s": 158, "component": "aegis_sensor_rm", "pid": 3424274, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 158, "component": "aegis_sensor_rm", "pid": 3424274, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 159, "component": "aegis_sensor_rm", "pid": 3424274, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 159, "component": "aegis_sensor_rm", "pid": 3424274, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=3436565 chid=1"}
-{"ts_s": 162, "component": "aegis_sensor_rm", "pid": 3473426, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 162, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1"}
-{"ts_s": 162, "component": "aegis_sensor_rm", "pid": 3473426, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 162, "component": "aegis_sensor_rm", "pid": 3473426, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 162, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 2, "event": "client_reconnected", "detail": "old_srv=3424274 new_srv=3473426 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3477522, "gen": 3, "win_starts": 3, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=2 rx_total=2"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3477522, "gen": 3, "win_starts": 3, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3477522, "gen": 3, "win_starts": 3, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 3, "event": "client_reconnected", "detail": "old_srv=3473426 new_srv=3477522 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3481618, "gen": 4, "win_starts": 4, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 3, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=3 rx_total=3"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3481618, "gen": 4, "win_starts": 4, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3481618, "gen": 4, "win_starts": 4, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 4, "event": "client_reconnected", "detail": "old_srv=3477522 new_srv=3481618 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3485714, "gen": 5, "win_starts": 5, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 4, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=4 rx_total=4"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3485714, "gen": 5, "win_starts": 5, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 5, "event": "client_reconnected", "detail": "old_srv=3481618 new_srv=3485714 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=4"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3485714, "gen": 5, "win_starts": 5, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3489810, "gen": 6, "win_starts": 6, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 5, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=5 rx_total=5"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3489810, "gen": 6, "win_starts": 6, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3489810, "gen": 6, "win_starts": 6, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 6, "event": "client_reconnected", "detail": "old_srv=3485714 new_srv=3489810 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=5"}
-{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3493906, "gen": 7, "win_starts": 7, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 6, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=6 rx_total=6"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3493906, "gen": 7, "win_starts": 7, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3493906, "gen": 7, "win_starts": 7, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 7, "event": "client_reconnected", "detail": "old_srv=3489810 new_srv=3493906 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3498002, "gen": 8, "win_starts": 8, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 7, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=7 rx_total=7"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3498002, "gen": 8, "win_starts": 8, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 8, "event": "client_reconnected", "detail": "old_srv=3493906 new_srv=3498002 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3498002, "gen": 8, "win_starts": 8, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3502098, "gen": 9, "win_starts": 9, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 8, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=8 rx_total=8"}
-{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3502098, "gen": 9, "win_starts": 9, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3502098, "gen": 9, "win_starts": 9, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 9, "event": "client_reconnected", "detail": "old_srv=3498002 new_srv=3502098 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=8"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3506194, "gen": 10, "win_starts": 10, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 9, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=9 rx_total=9"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3506194, "gen": 10, "win_starts": 10, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3506194, "gen": 10, "win_starts": 10, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 10, "event": "client_reconnected", "detail": "old_srv=3502098 new_srv=3506194 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3510290, "gen": 11, "win_starts": 11, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 10, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=10 rx_total=10"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3510290, "gen": 11, "win_starts": 11, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3510290, "gen": 11, "win_starts": 11, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 11, "event": "client_reconnected", "detail": "old_srv=3506194 new_srv=3510290 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3510290, "gen": 11, "win_starts": 11, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3510295, "gen": 12, "win_starts": 12, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 11, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=11 rx_total=11"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3510295, "gen": 12, "win_starts": 12, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3510295, "gen": 12, "win_starts": 12, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 12, "event": "client_reconnected", "detail": "old_srv=3510290 new_srv=3510295 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=11"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3510295, "gen": 12, "win_starts": 12, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3514386, "gen": 13, "win_starts": 13, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 12, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=12 rx_total=12"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3514386, "gen": 13, "win_starts": 13, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3514386, "gen": 13, "win_starts": 13, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 168, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 13, "event": "client_reconnected", "detail": "old_srv=3510295 new_srv=3514386 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=12"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3514386, "gen": 13, "win_starts": 13, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3518487, "gen": 14, "win_starts": 14, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 168, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 13, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=13 rx_total=13"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3518487, "gen": 14, "win_starts": 14, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3518487, "gen": 14, "win_starts": 14, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 168, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 14, "event": "client_reconnected", "detail": "old_srv=3514386 new_srv=3518487 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=13"}
-{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3518487, "gen": 14, "win_starts": 14, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3522578, "gen": 15, "win_starts": 15, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 14, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=14 rx_total=14"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3522578, "gen": 15, "win_starts": 15, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3522578, "gen": 15, "win_starts": 15, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 15, "event": "client_reconnected", "detail": "old_srv=3518487 new_srv=3522578 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=14"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3522578, "gen": 15, "win_starts": 15, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3526679, "gen": 16, "win_starts": 16, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 15, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=15 rx_total=15"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3526679, "gen": 16, "win_starts": 16, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3526679, "gen": 16, "win_starts": 16, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 16, "event": "client_reconnected", "detail": "old_srv=3522578 new_srv=3526679 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=15"}
-{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3526679, "gen": 16, "win_starts": 16, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3530770, "gen": 17, "win_starts": 17, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 16, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=16 rx_total=16"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3530770, "gen": 17, "win_starts": 17, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3530770, "gen": 17, "win_starts": 17, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 17, "event": "client_reconnected", "detail": "old_srv=3526679 new_srv=3530770 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=16"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3530770, "gen": 17, "win_starts": 17, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3534871, "gen": 18, "win_starts": 18, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 17, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=17 rx_total=17"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3534871, "gen": 18, "win_starts": 18, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3534871, "gen": 18, "win_starts": 18, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 18, "event": "client_reconnected", "detail": "old_srv=3530770 new_srv=3534871 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=17"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3534871, "gen": 18, "win_starts": 18, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3538962, "gen": 19, "win_starts": 19, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 18, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=18 rx_total=18"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3538962, "gen": 19, "win_starts": 19, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3538962, "gen": 19, "win_starts": 19, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 19, "event": "client_reconnected", "detail": "old_srv=3534871 new_srv=3538962 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=18"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3538962, "gen": 19, "win_starts": 19, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3543063, "gen": 20, "win_starts": 20, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 19, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=19 rx_total=19"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3543063, "gen": 20, "win_starts": 20, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3543063, "gen": 20, "win_starts": 20, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 20, "event": "client_reconnected", "detail": "old_srv=3538962 new_srv=3543063 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=19"}
-{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3543063, "gen": 20, "win_starts": 20, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
-{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3547154, "gen": 21, "win_starts": 21, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 172, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 20, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=20 rx_total=20"}
-{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3547154, "gen": 21, "win_starts": 21, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3547154, "gen": 21, "win_starts": 21, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 172, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 21, "event": "client_reconnected", "detail": "old_srv=3543063 new_srv=3547154 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=20"}
-{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3547154, "gen": 21, "win_starts": 21, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 21, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=21 rx_total=21"}
-{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3555346, "gen": 22, "win_starts": 22, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 21, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=21 rx_total=22"}
-{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3555346, "gen": 22, "win_starts": 22, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 22, "event": "client_reconnected", "detail": "old_srv=3547154 new_srv=3555346 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=22"}
-{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3555346, "gen": 22, "win_starts": 22, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3555346, "gen": 22, "win_starts": 22, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 22, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=22 rx_total=23"}
-{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3559442, "gen": 23, "win_starts": 23, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 22, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=22 rx_total=24"}
-{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3559442, "gen": 23, "win_starts": 23, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3559442, "gen": 23, "win_starts": 23, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 23, "event": "client_reconnected", "detail": "old_srv=3555346 new_srv=3559442 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=24"}
-{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3559442, "gen": 23, "win_starts": 23, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 23, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=23 rx_total=25"}
-{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3563538, "gen": 24, "win_starts": 24, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 23, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=23 rx_total=26"}
-{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3563538, "gen": 24, "win_starts": 24, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3563538, "gen": 24, "win_starts": 24, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 24, "event": "client_reconnected", "detail": "old_srv=3559442 new_srv=3563538 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=26"}
-{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3563538, "gen": 24, "win_starts": 24, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 24, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=24 rx_total=27"}
-{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3567634, "gen": 25, "win_starts": 25, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 24, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=24 rx_total=28"}
-{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3567634, "gen": 25, "win_starts": 25, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 25, "event": "client_reconnected", "detail": "old_srv=3563538 new_srv=3567634 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=28"}
-{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3567634, "gen": 25, "win_starts": 25, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3567634, "gen": 25, "win_starts": 25, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 183, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 25, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=25 rx_total=29"}
-{"ts_s": 183, "component": "aegis_sensor_rm", "pid": 3571730, "gen": 26, "win_starts": 26, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 183, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 25, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=25 rx_total=30"}
-{"ts_s": 183, "component": "aegis_sensor_rm", "pid": 3571730, "gen": 26, "win_starts": 26, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 183, "component": "aegis_sensor_rm", "pid": 3571730, "gen": 26, "win_starts": 26, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 183, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 26, "event": "client_reconnected", "detail": "old_srv=3567634 new_srv=3571730 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=30"}
-{"ts_s": 184, "component": "aegis_sensor_rm", "pid": 3571730, "gen": 26, "win_starts": 26, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 26, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=26 rx_total=31"}
-{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3575826, "gen": 27, "win_starts": 27, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 26, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=26 rx_total=32"}
-{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3575826, "gen": 27, "win_starts": 27, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3575826, "gen": 27, "win_starts": 27, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 27, "event": "client_reconnected", "detail": "old_srv=3571730 new_srv=3575826 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=32"}
-{"ts_s": 186, "component": "aegis_sensor_rm", "pid": 3575826, "gen": 27, "win_starts": 27, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 27, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=27 rx_total=33"}
-{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3579922, "gen": 28, "win_starts": 28, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 27, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=27 rx_total=34"}
-{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3579922, "gen": 28, "win_starts": 28, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3579922, "gen": 28, "win_starts": 28, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 28, "event": "client_reconnected", "detail": "old_srv=3575826 new_srv=3579922 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=34"}
-{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3579922, "gen": 28, "win_starts": 28, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 28, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=28 rx_total=35"}
-{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3584018, "gen": 29, "win_starts": 28, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 28, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=28 rx_total=36"}
-{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3584018, "gen": 29, "win_starts": 28, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3584018, "gen": 29, "win_starts": 28, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 29, "event": "client_reconnected", "detail": "old_srv=3579922 new_srv=3584018 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=36"}
-{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3584018, "gen": 29, "win_starts": 28, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 29, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=29 rx_total=37"}
-{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3588114, "gen": 30, "win_starts": 29, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 29, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=29 rx_total=38"}
-{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3588114, "gen": 30, "win_starts": 29, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 30, "event": "client_reconnected", "detail": "old_srv=3584018 new_srv=3588114 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=38"}
-{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3588114, "gen": 30, "win_starts": 29, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3588114, "gen": 30, "win_starts": 29, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
-{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 30, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=30 rx_total=39"}
-{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3592210, "gen": 31, "win_starts": 27, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 30, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=30 rx_total=40"}
-{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3592210, "gen": 31, "win_starts": 27, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3592210, "gen": 31, "win_starts": 27, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3436565, "gen": 31, "event": "client_reconnected", "detail": "old_srv=3588114 new_srv=3592210 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=40"}
-{"ts_s": 213, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 213, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 214, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 214, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=3862549 chid=1"}
-{"ts_s": 216, "component": "aegis_sensor_rm", "pid": 3891218, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 216, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1"}
-{"ts_s": 216, "component": "aegis_sensor_rm", "pid": 3891218, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 216, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=3850258 new_srv=3891218 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1"}
-{"ts_s": 216, "component": "aegis_sensor_rm", "pid": 3891218, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 217, "component": "aegis_fallback_ctl", "pid": 3895314, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 217, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=2"}
-{"ts_s": 217, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=3891218 new_srv=3895314 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=2"}
-{"ts_s": 218, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 218, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 218, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 218, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=3895314 new_srv=3923986 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2"}
-{"ts_s": 219, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 219, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=3"}
-{"ts_s": 219, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 219, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 219, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=3923986 new_srv=3940370 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3"}
-{"ts_s": 220, "component": "aegis_fallback_ctl", "pid": 4026386, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 220, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=4"}
-{"ts_s": 220, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=3940370 new_srv=4026386 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=4"}
-{"ts_s": 220, "component": "aegis_sensor_rm", "pid": 4046866, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 220, "component": "aegis_sensor_rm", "pid": 4046866, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 220, "component": "aegis_sensor_rm", "pid": 4046866, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 220, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4026386 new_srv=4046866 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=4"}
-{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4063250, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=5"}
-{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4063250, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4063250, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4046866 new_srv=4063250 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=5"}
-{"ts_s": 222, "component": "aegis_fallback_ctl", "pid": 4067346, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=6"}
-{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4063250 new_srv=4067346 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=6"}
-{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4087826, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4087826, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 223, "component": "aegis_sensor_rm", "pid": 4087826, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 223, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4067346 new_srv=4087826 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6"}
-{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4104210, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=7"}
-{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4104210, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4104210, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4087826 new_srv=4104210 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7"}
-{"ts_s": 224, "component": "aegis_fallback_ctl", "pid": 4108306, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=8"}
-{"ts_s": 225, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4104210 new_srv=4108306 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=8"}
-{"ts_s": 225, "component": "aegis_sensor_rm", "pid": 4128786, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 225, "component": "aegis_sensor_rm", "pid": 4128786, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 225, "component": "aegis_sensor_rm", "pid": 4128786, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 225, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4108306 new_srv=4128786 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=8"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 227, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=9"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 227, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4128786 new_srv=4145170 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9"}
-{"ts_s": 227, "component": "aegis_fallback_ctl", "pid": 4149266, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 227, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=10"}
-{"ts_s": 227, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4145170 new_srv=4149266 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=10"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4169746, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4169746, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 227, "component": "aegis_sensor_rm", "pid": 4169746, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 227, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4149266 new_srv=4169746 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10"}
-{"ts_s": 229, "component": "aegis_sensor_rm", "pid": 4186130, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 229, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=11"}
-{"ts_s": 229, "component": "aegis_sensor_rm", "pid": 4186130, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 229, "component": "aegis_sensor_rm", "pid": 4186130, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 229, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4169746 new_srv=4186130 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=11"}
-{"ts_s": 229, "component": "aegis_fallback_ctl", "pid": 4190226, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 229, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=12"}
-{"ts_s": 229, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4186130 new_srv=4190226 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=12"}
-{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4210706, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4210706, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 230, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4190226 new_srv=4210706 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=12"}
-{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4210706, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 231, "component": "aegis_sensor_rm", "pid": 4227090, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 231, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=13"}
-{"ts_s": 231, "component": "aegis_sensor_rm", "pid": 4227090, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4227090, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4210706 new_srv=4227090 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=13"}
-{"ts_s": 232, "component": "aegis_fallback_ctl", "pid": 4231186, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=14"}
-{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4227090 new_srv=4231186 fd=3 mode=SAFE_FALLBACK gain=0 attempts=2 pulses=14"}
-{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4251666, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4251666, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4251666, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4231186 new_srv=4251666 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=14"}
-{"ts_s": 234, "component": "aegis_sensor_rm", "pid": 4268050, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 234, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=15"}
-{"ts_s": 234, "component": "aegis_sensor_rm", "pid": 4268050, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 234, "component": "aegis_sensor_rm", "pid": 4268050, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 234, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4251666 new_srv=4268050 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=15"}
-{"ts_s": 234, "component": "aegis_fallback_ctl", "pid": 4272146, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 234, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=16"}
-{"ts_s": 235, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4268050 new_srv=4272146 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=16"}
-{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4292626, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4292626, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4292626, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 235, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4272146 new_srv=4292626 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=16"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=17"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4292626 new_srv=4309010 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=17"}
-{"ts_s": 237, "component": "aegis_fallback_ctl", "pid": 4313106, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=18"}
-{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4309010 new_srv=4313106 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=18"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4333586, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4333586, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4333586, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4313106 new_srv=4333586 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=18"}
-{"ts_s": 239, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 239, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=19"}
-{"ts_s": 239, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
-{"ts_s": 239, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 239, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4333586 new_srv=4349970 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=19"}
-{"ts_s": 239, "component": "aegis_fallback_ctl", "pid": 4354066, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
-{"ts_s": 239, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=20"}
-{"ts_s": 239, "component": "aegis_ctrl_client", "pid": 3862549, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4349970 new_srv=4354066 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=20"}
-{"ts_s": 243, "component": "aegis_sensor_rm", "pid": 4435986, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 243, "component": "aegis_sensor_rm", "pid": 4435986, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 245, "component": "aegis_sensor_rm", "pid": 4435986, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 245, "component": "aegis_sensor_rm", "pid": 4435986, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=4448277 chid=1"}
-{"ts_s": 247, "component": "aegis_sensor_rm", "pid": 4481042, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 247, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1"}
-{"ts_s": 247, "component": "aegis_sensor_rm", "pid": 4481042, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 247, "component": "aegis_sensor_rm", "pid": 4481042, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 247, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4435986 new_srv=4481042 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 3, "win_starts": 3, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 248, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=2 rx_total=2"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 3, "win_starts": 3, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 248, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 3, "event": "client_reconnected", "detail": "old_srv=4481042 new_srv=4489234 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 3, "win_starts": 3, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4497426, "gen": 4, "win_starts": 4, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 248, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 3, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=3 rx_total=3"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4497426, "gen": 4, "win_starts": 4, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 248, "component": "aegis_sensor_rm", "pid": 4497426, "gen": 4, "win_starts": 4, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 248, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 4, "event": "client_reconnected", "detail": "old_srv=4489234 new_srv=4497426 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3"}
-{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4505618, "gen": 5, "win_starts": 5, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 249, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 4, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=4 rx_total=4"}
-{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4505618, "gen": 5, "win_starts": 5, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4505618, "gen": 5, "win_starts": 5, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 249, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 5, "event": "client_reconnected", "detail": "old_srv=4497426 new_srv=4505618 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=4"}
-{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 6, "win_starts": 6, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 249, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 5, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=5 rx_total=5"}
-{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 6, "win_starts": 6, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 6, "win_starts": 6, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 6, "event": "client_reconnected", "detail": "old_srv=4505618 new_srv=4513810 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=5"}
-{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4522002, "gen": 7, "win_starts": 7, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 6, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=6 rx_total=6"}
-{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4522002, "gen": 7, "win_starts": 7, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4522002, "gen": 7, "win_starts": 7, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 7, "event": "client_reconnected", "detail": "old_srv=4513810 new_srv=4522002 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 8, "win_starts": 8, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 7, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=7 rx_total=7"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 8, "win_starts": 8, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 8, "win_starts": 8, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 8, "event": "client_reconnected", "detail": "old_srv=4522002 new_srv=4530194 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4538386, "gen": 9, "win_starts": 9, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 8, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=8 rx_total=8"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4538386, "gen": 9, "win_starts": 9, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 9, "event": "client_reconnected", "detail": "old_srv=4530194 new_srv=4538386 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=8"}
-{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4538386, "gen": 9, "win_starts": 9, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4546578, "gen": 10, "win_starts": 10, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 9, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=9 rx_total=9"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4546578, "gen": 10, "win_starts": 10, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4546578, "gen": 10, "win_starts": 10, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 10, "event": "client_reconnected", "detail": "old_srv=4538386 new_srv=4546578 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 11, "win_starts": 11, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 10, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=10 rx_total=10"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 11, "win_starts": 11, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 11, "win_starts": 11, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 11, "event": "client_reconnected", "detail": "old_srv=4546578 new_srv=4554770 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4558866, "gen": 12, "win_starts": 12, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 11, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=11 rx_total=11"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4558866, "gen": 12, "win_starts": 12, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4558866, "gen": 12, "win_starts": 12, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 12, "event": "client_reconnected", "detail": "old_srv=4554770 new_srv=4558866 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=11"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4562962, "gen": 13, "win_starts": 13, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 12, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=12 rx_total=12"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4562962, "gen": 13, "win_starts": 13, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4562962, "gen": 13, "win_starts": 13, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 13, "event": "client_reconnected", "detail": "old_srv=4558866 new_srv=4562962 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=12"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4567058, "gen": 14, "win_starts": 14, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 13, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=13 rx_total=13"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4567058, "gen": 14, "win_starts": 14, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 14, "event": "client_reconnected", "detail": "old_srv=4562962 new_srv=4567058 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=13"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4567058, "gen": 14, "win_starts": 14, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 15, "win_starts": 15, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 14, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=14 rx_total=14"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 15, "win_starts": 15, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 15, "win_starts": 15, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 15, "event": "client_reconnected", "detail": "old_srv=4567058 new_srv=4571154 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=14"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4575250, "gen": 16, "win_starts": 16, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 15, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=15 rx_total=15"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4575250, "gen": 16, "win_starts": 16, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4575250, "gen": 16, "win_starts": 16, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 16, "event": "client_reconnected", "detail": "old_srv=4571154 new_srv=4575250 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=15"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4579346, "gen": 17, "win_starts": 17, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 16, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=16 rx_total=16"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4579346, "gen": 17, "win_starts": 17, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4579346, "gen": 17, "win_starts": 17, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 17, "event": "client_reconnected", "detail": "old_srv=4575250 new_srv=4579346 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=16"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4583442, "gen": 18, "win_starts": 18, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 17, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=17 rx_total=17"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4583442, "gen": 18, "win_starts": 18, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 18, "event": "client_reconnected", "detail": "old_srv=4579346 new_srv=4583442 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=17"}
-{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4583442, "gen": 18, "win_starts": 18, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4587538, "gen": 19, "win_starts": 19, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 18, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=18 rx_total=18"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4587538, "gen": 19, "win_starts": 19, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4587538, "gen": 19, "win_starts": 19, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 19, "event": "client_reconnected", "detail": "old_srv=4583442 new_srv=4587538 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=18"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4591634, "gen": 20, "win_starts": 20, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 19, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=19 rx_total=19"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4591634, "gen": 20, "win_starts": 20, "event": "ham_attached", "detail": "armed_for_restart"}
-{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4591634, "gen": 20, "win_starts": 20, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 20, "event": "client_reconnected", "detail": "old_srv=4587538 new_srv=4591634 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=19"}
-{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 21, "win_starts": 21, "event": "rm_started", "detail": "managed_by_ham"}
-{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 20, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=20 rx_total=20"}
-{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 21, "win_starts": 21, "event": "config_synced", "detail": "config_gain=250"}
-{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4448277, "gen": 21, "event": "client_reconnected", "detail": "old_srv=4591634 new_srv=4595730 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=20"}
-{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 21, "win_starts": 21, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 158, "component": "aegis_sensor_rm", "pid": 3788818, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 158, "component": "aegis_sensor_rm", "pid": 3788818, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 159, "component": "aegis_sensor_rm", "pid": 3788818, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 159, "component": "aegis_sensor_rm", "pid": 3788818, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=3801109 chid=1"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3837970, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1 wakeups=0"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3837970, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 2, "event": "client_reconnected", "detail": "old_srv=3788818 new_srv=3837970 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1 wakeups=1"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3837970, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3842066, "gen": 3, "win_starts": 3, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=2 rx_total=2 wakeups=1"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3842066, "gen": 3, "win_starts": 3, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 163, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 3, "event": "client_reconnected", "detail": "old_srv=3837970 new_srv=3842066 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2 wakeups=2"}
+{"ts_s": 163, "component": "aegis_sensor_rm", "pid": 3842066, "gen": 3, "win_starts": 3, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3846162, "gen": 4, "win_starts": 4, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 3, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=3 rx_total=3 wakeups=2"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3846162, "gen": 4, "win_starts": 4, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 4, "event": "client_reconnected", "detail": "old_srv=3842066 new_srv=3846162 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3 wakeups=3"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3846162, "gen": 4, "win_starts": 4, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 5, "win_starts": 5, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 4, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=4 rx_total=4 wakeups=3"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 5, "win_starts": 5, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 5, "event": "client_reconnected", "detail": "old_srv=3846162 new_srv=3850258 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=4 wakeups=4"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3850258, "gen": 5, "win_starts": 5, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3854354, "gen": 6, "win_starts": 6, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 5, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=5 rx_total=5 wakeups=4"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3854354, "gen": 6, "win_starts": 6, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 6, "event": "client_reconnected", "detail": "old_srv=3850258 new_srv=3854354 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=5 wakeups=5"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3854354, "gen": 6, "win_starts": 6, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3858450, "gen": 7, "win_starts": 7, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 6, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=6 rx_total=6 wakeups=5"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3858450, "gen": 7, "win_starts": 7, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 164, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 7, "event": "client_reconnected", "detail": "old_srv=3854354 new_srv=3858450 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6 wakeups=6"}
+{"ts_s": 164, "component": "aegis_sensor_rm", "pid": 3858450, "gen": 7, "win_starts": 7, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3862546, "gen": 8, "win_starts": 8, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 7, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=7 rx_total=7 wakeups=6"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3862546, "gen": 8, "win_starts": 8, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 8, "event": "client_reconnected", "detail": "old_srv=3858450 new_srv=3862546 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7 wakeups=7"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3862546, "gen": 8, "win_starts": 8, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3866642, "gen": 9, "win_starts": 9, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 8, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=8 rx_total=8 wakeups=7"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3866642, "gen": 9, "win_starts": 9, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 165, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 9, "event": "client_reconnected", "detail": "old_srv=3862546 new_srv=3866642 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=8 wakeups=8"}
+{"ts_s": 165, "component": "aegis_sensor_rm", "pid": 3866642, "gen": 9, "win_starts": 9, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3870738, "gen": 10, "win_starts": 10, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 9, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=9 rx_total=9 wakeups=8"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3870738, "gen": 10, "win_starts": 10, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 10, "event": "client_reconnected", "detail": "old_srv=3866642 new_srv=3870738 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9 wakeups=9"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3870738, "gen": 10, "win_starts": 10, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874834, "gen": 11, "win_starts": 11, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 10, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=10 rx_total=10 wakeups=9"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874834, "gen": 11, "win_starts": 11, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 11, "event": "client_reconnected", "detail": "old_srv=3870738 new_srv=3874834 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10 wakeups=10"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874834, "gen": 11, "win_starts": 11, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874834, "gen": 11, "win_starts": 11, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874839, "gen": 12, "win_starts": 12, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 11, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=11 rx_total=11 wakeups=10"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874839, "gen": 12, "win_starts": 12, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 166, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 12, "event": "client_reconnected", "detail": "old_srv=3874834 new_srv=3874839 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=11 wakeups=11"}
+{"ts_s": 166, "component": "aegis_sensor_rm", "pid": 3874839, "gen": 12, "win_starts": 12, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3874839, "gen": 12, "win_starts": 12, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3878930, "gen": 13, "win_starts": 13, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 12, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=12 rx_total=12 wakeups=11"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3878930, "gen": 13, "win_starts": 13, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 13, "event": "client_reconnected", "detail": "old_srv=3874839 new_srv=3878930 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=12 wakeups=12"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3878930, "gen": 13, "win_starts": 13, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3878930, "gen": 13, "win_starts": 13, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3883031, "gen": 14, "win_starts": 14, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 13, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=13 rx_total=13 wakeups=12"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3883031, "gen": 14, "win_starts": 14, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 167, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 14, "event": "client_reconnected", "detail": "old_srv=3878930 new_srv=3883031 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=13 wakeups=13"}
+{"ts_s": 167, "component": "aegis_sensor_rm", "pid": 3883031, "gen": 14, "win_starts": 14, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 168, "component": "aegis_sensor_rm", "pid": 3883031, "gen": 14, "win_starts": 14, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3887122, "gen": 15, "win_starts": 15, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 14, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=14 rx_total=14 wakeups=13"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3887122, "gen": 15, "win_starts": 15, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3887122, "gen": 15, "win_starts": 15, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 15, "event": "client_reconnected", "detail": "old_srv=3883031 new_srv=3887122 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=14 wakeups=13"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3887122, "gen": 15, "win_starts": 15, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3891223, "gen": 16, "win_starts": 16, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 15, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=15 rx_total=15 wakeups=14"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3891223, "gen": 16, "win_starts": 16, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 169, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 16, "event": "client_reconnected", "detail": "old_srv=3887122 new_srv=3891223 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=15 wakeups=15"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3891223, "gen": 16, "win_starts": 16, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 169, "component": "aegis_sensor_rm", "pid": 3891223, "gen": 16, "win_starts": 16, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3895314, "gen": 17, "win_starts": 17, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 16, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=16 rx_total=16 wakeups=15"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3895314, "gen": 17, "win_starts": 17, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 17, "event": "client_reconnected", "detail": "old_srv=3891223 new_srv=3895314 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=16 wakeups=16"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3895314, "gen": 17, "win_starts": 17, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3895314, "gen": 17, "win_starts": 17, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3899415, "gen": 18, "win_starts": 18, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 17, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=17 rx_total=17 wakeups=16"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3899415, "gen": 18, "win_starts": 18, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 170, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 18, "event": "client_reconnected", "detail": "old_srv=3895314 new_srv=3899415 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=17 wakeups=17"}
+{"ts_s": 170, "component": "aegis_sensor_rm", "pid": 3899415, "gen": 18, "win_starts": 18, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3899415, "gen": 18, "win_starts": 18, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3903506, "gen": 19, "win_starts": 19, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 18, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=18 rx_total=18 wakeups=17"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3903506, "gen": 19, "win_starts": 19, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 19, "event": "client_reconnected", "detail": "old_srv=3899415 new_srv=3903506 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=18 wakeups=18"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3903506, "gen": 19, "win_starts": 19, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3903506, "gen": 19, "win_starts": 19, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3907607, "gen": 20, "win_starts": 20, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 19, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=19 rx_total=19 wakeups=18"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3907607, "gen": 20, "win_starts": 20, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 171, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 20, "event": "client_reconnected", "detail": "old_srv=3903506 new_srv=3907607 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=19 wakeups=19"}
+{"ts_s": 171, "component": "aegis_sensor_rm", "pid": 3907607, "gen": 20, "win_starts": 20, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3907607, "gen": 20, "win_starts": 20, "event": "sigsegv_injected", "detail": "deliberate SIGSEGV crash triggered via devctl"}
+{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3911698, "gen": 21, "win_starts": 21, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 172, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 20, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=20 rx_total=20 wakeups=19"}
+{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3911698, "gen": 21, "win_starts": 21, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 172, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 21, "event": "client_reconnected", "detail": "old_srv=3907607 new_srv=3911698 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=20 wakeups=20"}
+{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3911698, "gen": 21, "win_starts": 21, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 172, "component": "aegis_sensor_rm", "pid": 3911698, "gen": 21, "win_starts": 21, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 21, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=21 rx_total=21 wakeups=20"}
+{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3919890, "gen": 22, "win_starts": 22, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 21, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=21 rx_total=22 wakeups=20"}
+{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3919890, "gen": 22, "win_starts": 22, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 174, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 22, "event": "client_reconnected", "detail": "old_srv=3911698 new_srv=3919890 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=22 wakeups=21"}
+{"ts_s": 174, "component": "aegis_sensor_rm", "pid": 3919890, "gen": 22, "win_starts": 22, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 175, "component": "aegis_sensor_rm", "pid": 3919890, "gen": 22, "win_starts": 22, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 22, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=22 rx_total=23 wakeups=21"}
+{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 23, "win_starts": 23, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 22, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=22 rx_total=24 wakeups=21"}
+{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 23, "win_starts": 23, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 176, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 23, "event": "client_reconnected", "detail": "old_srv=3919890 new_srv=3923986 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=24 wakeups=22"}
+{"ts_s": 176, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 23, "win_starts": 23, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 177, "component": "aegis_sensor_rm", "pid": 3923986, "gen": 23, "win_starts": 23, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 23, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=23 rx_total=25 wakeups=22"}
+{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3928082, "gen": 24, "win_starts": 24, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 23, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=23 rx_total=26 wakeups=22"}
+{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3928082, "gen": 24, "win_starts": 24, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 179, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 24, "event": "client_reconnected", "detail": "old_srv=3923986 new_srv=3928082 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=26 wakeups=23"}
+{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3928082, "gen": 24, "win_starts": 24, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 179, "component": "aegis_sensor_rm", "pid": 3928082, "gen": 24, "win_starts": 24, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 24, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=24 rx_total=27 wakeups=23"}
+{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3932178, "gen": 25, "win_starts": 25, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 24, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=24 rx_total=28 wakeups=23"}
+{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3932178, "gen": 25, "win_starts": 25, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 181, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 25, "event": "client_reconnected", "detail": "old_srv=3928082 new_srv=3932178 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=28 wakeups=24"}
+{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3932178, "gen": 25, "win_starts": 25, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 181, "component": "aegis_sensor_rm", "pid": 3932178, "gen": 25, "win_starts": 25, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 25, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=25 rx_total=29 wakeups=24"}
+{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3936274, "gen": 26, "win_starts": 26, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 25, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=25 rx_total=30 wakeups=24"}
+{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3936274, "gen": 26, "win_starts": 26, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 185, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 26, "event": "client_reconnected", "detail": "old_srv=3932178 new_srv=3936274 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=30 wakeups=25"}
+{"ts_s": 185, "component": "aegis_sensor_rm", "pid": 3936274, "gen": 26, "win_starts": 26, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 186, "component": "aegis_sensor_rm", "pid": 3936274, "gen": 26, "win_starts": 26, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 26, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=26 rx_total=31 wakeups=25"}
+{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 27, "win_starts": 27, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 26, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=26 rx_total=32 wakeups=25"}
+{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 27, "win_starts": 27, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 188, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 27, "event": "client_reconnected", "detail": "old_srv=3936274 new_srv=3940370 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=32 wakeups=26"}
+{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 27, "win_starts": 27, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 188, "component": "aegis_sensor_rm", "pid": 3940370, "gen": 27, "win_starts": 27, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 27, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=27 rx_total=33 wakeups=26"}
+{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3944466, "gen": 28, "win_starts": 27, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 27, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=27 rx_total=34 wakeups=26"}
+{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3944466, "gen": 28, "win_starts": 27, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3944466, "gen": 28, "win_starts": 27, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 190, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 28, "event": "client_reconnected", "detail": "old_srv=3940370 new_srv=3944466 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=34 wakeups=26"}
+{"ts_s": 190, "component": "aegis_sensor_rm", "pid": 3944466, "gen": 28, "win_starts": 27, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 28, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=28 rx_total=35 wakeups=27"}
+{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3948562, "gen": 29, "win_starts": 28, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 28, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=28 rx_total=36 wakeups=27"}
+{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3948562, "gen": 29, "win_starts": 28, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 192, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 29, "event": "client_reconnected", "detail": "old_srv=3944466 new_srv=3948562 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=36 wakeups=28"}
+{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3948562, "gen": 29, "win_starts": 28, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 192, "component": "aegis_sensor_rm", "pid": 3948562, "gen": 29, "win_starts": 28, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 29, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=29 rx_total=37 wakeups=28"}
+{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3952658, "gen": 30, "win_starts": 27, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 29, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=29 rx_total=38 wakeups=28"}
+{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3952658, "gen": 30, "win_starts": 27, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 194, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 30, "event": "client_reconnected", "detail": "old_srv=3948562 new_srv=3952658 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=38 wakeups=29"}
+{"ts_s": 194, "component": "aegis_sensor_rm", "pid": 3952658, "gen": 30, "win_starts": 27, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 195, "component": "aegis_sensor_rm", "pid": 3952658, "gen": 30, "win_starts": 27, "event": "heartbeat_frozen", "detail": "CONDHBEATMISSEDHIGH fault injected via devctl"}
+{"ts_s": 196, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 30, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_HB_MISSED(11) val=30 rx_total=39 wakeups=29"}
+{"ts_s": 196, "component": "aegis_sensor_rm", "pid": 3956754, "gen": 31, "win_starts": 22, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 196, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 30, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=30 rx_total=40 wakeups=29"}
+{"ts_s": 196, "component": "aegis_sensor_rm", "pid": 3956754, "gen": 31, "win_starts": 22, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 196, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 31, "event": "client_reconnected", "detail": "old_srv=3952658 new_srv=3956754 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=40 wakeups=30"}
+{"ts_s": 196, "component": "aegis_sensor_rm", "pid": 3956754, "gen": 31, "win_starts": 22, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 197, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 31, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_STATE_DEGRADED(13) val=31 rx_total=41 wakeups=30"}
+{"ts_s": 197, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_FAULT_RAISED(14) val=2 rx_total=42 wakeups=30"}
+{"ts_s": 197, "component": "aegis_sensor_rm", "pid": 3956754, "gen": 31, "win_starts": 22, "event": "ham_fault_raised", "detail": "state_rc=0 raise_rc=0"}
+{"ts_s": 198, "component": "aegis_sensor_rm", "pid": 3969042, "gen": 32, "win_starts": 18, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 198, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 31, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=31 rx_total=43 wakeups=30"}
+{"ts_s": 198, "component": "aegis_sensor_rm", "pid": 3969042, "gen": 32, "win_starts": 18, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 198, "component": "aegis_ctrl_client", "pid": 3801109, "gen": 32, "event": "client_reconnected", "detail": "old_srv=3956754 new_srv=3969042 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=43 wakeups=31"}
+{"ts_s": 198, "component": "aegis_sensor_rm", "pid": 3969042, "gen": 32, "win_starts": 18, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 202, "component": "aegis_sensor_rm", "pid": 4050962, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 202, "component": "aegis_sensor_rm", "pid": 4050962, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 204, "component": "aegis_sensor_rm", "pid": 4050962, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 204, "component": "aegis_sensor_rm", "pid": 4050962, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=4063253 chid=1"}
+{"ts_s": 208, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 208, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 208, "component": "aegis_sensor_rm", "pid": 4145170, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 208, "component": "aegis_ctrl_client", "pid": 4063253, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4050962 new_srv=4145170 fd=3 mode=PRIMARY gain=250 attempts=6 pulses=0 wakeups=0"}
+{"ts_s": 214, "component": "aegis_sensor_rm", "pid": 4161554, "gen": 2, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 214, "component": "aegis_ctrl_client", "pid": 4063253, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1 wakeups=0"}
+{"ts_s": 214, "component": "aegis_sensor_rm", "pid": 4161554, "gen": 2, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 214, "component": "aegis_ctrl_client", "pid": 4063253, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4145170 new_srv=4161554 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1 wakeups=1"}
+{"ts_s": 214, "component": "aegis_sensor_rm", "pid": 4161554, "gen": 2, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 218, "component": "aegis_sensor_rm", "pid": 4235282, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 218, "component": "aegis_sensor_rm", "pid": 4235282, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 219, "component": "aegis_sensor_rm", "pid": 4235282, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 219, "component": "aegis_sensor_rm", "pid": 4235282, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=4247573 chid=1"}
+{"ts_s": 221, "component": "aegis_sensor_rm", "pid": 4276242, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 221, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1 wakeups=0"}
+{"ts_s": 221, "component": "aegis_sensor_rm", "pid": 4276242, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 221, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4235282 new_srv=4276242 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=1 wakeups=1"}
+{"ts_s": 221, "component": "aegis_sensor_rm", "pid": 4276242, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 222, "component": "aegis_fallback_ctl", "pid": 4280338, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=2 wakeups=1"}
+{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4276242 new_srv=4280338 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=2 wakeups=2"}
+{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 222, "component": "aegis_sensor_rm", "pid": 4309010, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 222, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4280338 new_srv=4309010 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2 wakeups=2"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4325394, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=3 wakeups=2"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4325394, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4309010 new_srv=4325394 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3 wakeups=3"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4325394, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 224, "component": "aegis_fallback_ctl", "pid": 4329490, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=4 wakeups=3"}
+{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4325394 new_srv=4329490 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=4 wakeups=4"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 224, "component": "aegis_sensor_rm", "pid": 4349970, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 224, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4329490 new_srv=4349970 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=4 wakeups=4"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4366354, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 226, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=5 wakeups=4"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4366354, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 226, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4349970 new_srv=4366354 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=5 wakeups=5"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4366354, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 226, "component": "aegis_fallback_ctl", "pid": 4370450, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 226, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=6 wakeups=5"}
+{"ts_s": 226, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4366354 new_srv=4370450 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=6 wakeups=6"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4390930, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4390930, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 226, "component": "aegis_sensor_rm", "pid": 4390930, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 226, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4370450 new_srv=4390930 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6 wakeups=6"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4407314, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 228, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=7 wakeups=6"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4407314, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 228, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4390930 new_srv=4407314 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7 wakeups=7"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4407314, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 228, "component": "aegis_fallback_ctl", "pid": 4411410, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 228, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=8 wakeups=7"}
+{"ts_s": 228, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4407314 new_srv=4411410 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=8 wakeups=8"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4431890, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4431890, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 228, "component": "aegis_sensor_rm", "pid": 4431890, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 228, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4411410 new_srv=4431890 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=8 wakeups=8"}
+{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4448274, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 230, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=9 wakeups=8"}
+{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4448274, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 230, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4431890 new_srv=4448274 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9 wakeups=9"}
+{"ts_s": 230, "component": "aegis_sensor_rm", "pid": 4448274, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 230, "component": "aegis_fallback_ctl", "pid": 4452370, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 230, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=10 wakeups=9"}
+{"ts_s": 230, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4448274 new_srv=4452370 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=10 wakeups=10"}
+{"ts_s": 231, "component": "aegis_sensor_rm", "pid": 4472850, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 231, "component": "aegis_sensor_rm", "pid": 4472850, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 231, "component": "aegis_sensor_rm", "pid": 4472850, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 231, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4452370 new_srv=4472850 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10 wakeups=10"}
+{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=11 wakeups=10"}
+{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 232, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4472850 new_srv=4489234 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=11 wakeups=11"}
+{"ts_s": 232, "component": "aegis_sensor_rm", "pid": 4489234, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 233, "component": "aegis_fallback_ctl", "pid": 4493330, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 233, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=12 wakeups=11"}
+{"ts_s": 233, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4489234 new_srv=4493330 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=12 wakeups=12"}
+{"ts_s": 233, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 233, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 233, "component": "aegis_sensor_rm", "pid": 4513810, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 233, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4493330 new_srv=4513810 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=12 wakeups=12"}
+{"ts_s": 234, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 234, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=13 wakeups=12"}
+{"ts_s": 234, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 234, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4513810 new_srv=4530194 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=13 wakeups=13"}
+{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4530194, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 235, "component": "aegis_fallback_ctl", "pid": 4534290, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 235, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=14 wakeups=13"}
+{"ts_s": 235, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4530194 new_srv=4534290 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=14 wakeups=14"}
+{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 235, "component": "aegis_sensor_rm", "pid": 4554770, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 235, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4534290 new_srv=4554770 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=14 wakeups=14"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=15 wakeups=14"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4554770 new_srv=4571154 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=15 wakeups=15"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4571154, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 237, "component": "aegis_fallback_ctl", "pid": 4575250, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=16 wakeups=15"}
+{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4571154 new_srv=4575250 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=16 wakeups=16"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 237, "component": "aegis_sensor_rm", "pid": 4595730, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 237, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4575250 new_srv=4595730 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=16 wakeups=16"}
+{"ts_s": 239, "component": "aegis_sensor_rm", "pid": 4612114, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 239, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=17 wakeups=16"}
+{"ts_s": 239, "component": "aegis_sensor_rm", "pid": 4612114, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 240, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4595730 new_srv=4612114 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=17 wakeups=17"}
+{"ts_s": 240, "component": "aegis_sensor_rm", "pid": 4612114, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 240, "component": "aegis_fallback_ctl", "pid": 4616210, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 240, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=18 wakeups=17"}
+{"ts_s": 240, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4612114 new_srv=4616210 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=18 wakeups=18"}
+{"ts_s": 240, "component": "aegis_sensor_rm", "pid": 4636690, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 240, "component": "aegis_sensor_rm", "pid": 4636690, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 240, "component": "aegis_sensor_rm", "pid": 4636690, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 240, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "client_reconnected", "detail": "old_srv=4616210 new_srv=4636690 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=18 wakeups=18"}
+{"ts_s": 241, "component": "aegis_sensor_rm", "pid": 4653074, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 241, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=19 wakeups=18"}
+{"ts_s": 241, "component": "aegis_sensor_rm", "pid": 4653074, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 241, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4636690 new_srv=4653074 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=19 wakeups=19"}
+{"ts_s": 241, "component": "aegis_sensor_rm", "pid": 4653074, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_escalation"}
+{"ts_s": 242, "component": "aegis_fallback_ctl", "pid": 4657170, "gen": 0, "event": "fallback_active", "detail": "HAM escalated to safe-mode fallback Resource Manager"}
+{"ts_s": 242, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_ESCALATED(12) val=2 rx_total=20 wakeups=19"}
+{"ts_s": 242, "component": "aegis_ctrl_client", "pid": 4247573, "gen": 999, "event": "client_reconnected", "detail": "old_srv=4653074 new_srv=4657170 fd=3 mode=SAFE_FALLBACK gain=0 attempts=1 pulses=20 wakeups=20"}
+{"ts_s": 246, "component": "aegis_sensor_rm", "pid": 4739090, "gen": 1, "win_starts": 1, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 246, "component": "aegis_sensor_rm", "pid": 4739090, "gen": 1, "win_starts": 1, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 247, "component": "aegis_sensor_rm", "pid": 4739090, "gen": 1, "win_starts": 1, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 247, "component": "aegis_sensor_rm", "pid": 4739090, "gen": 1, "win_starts": 1, "event": "pulse_subscribed", "detail": "pulse_target pid=4751381 chid=1"}
+{"ts_s": 249, "component": "aegis_sensor_rm", "pid": 4784146, "gen": 2, "win_starts": 2, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 249, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 1, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=1 rx_total=1 wakeups=0"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4784146, "gen": 2, "win_starts": 2, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4784146, "gen": 2, "win_starts": 2, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 2, "event": "client_reconnected", "detail": "old_srv=4739090 new_srv=4784146 fd=3 mode=PRIMARY gain=250 attempts=2 pulses=1 wakeups=0"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4792338, "gen": 3, "win_starts": 3, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 2, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=2 rx_total=2 wakeups=1"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4792338, "gen": 3, "win_starts": 3, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 3, "event": "client_reconnected", "detail": "old_srv=4784146 new_srv=4792338 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=2 wakeups=2"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4792338, "gen": 3, "win_starts": 3, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4800530, "gen": 4, "win_starts": 4, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 3, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=3 rx_total=3 wakeups=2"}
+{"ts_s": 250, "component": "aegis_sensor_rm", "pid": 4800530, "gen": 4, "win_starts": 4, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 250, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 4, "event": "client_reconnected", "detail": "old_srv=4792338 new_srv=4800530 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=3 wakeups=3"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4800530, "gen": 4, "win_starts": 4, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4808722, "gen": 5, "win_starts": 5, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 4, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=4 rx_total=4 wakeups=3"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4808722, "gen": 5, "win_starts": 5, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 5, "event": "client_reconnected", "detail": "old_srv=4800530 new_srv=4808722 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=4 wakeups=4"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4808722, "gen": 5, "win_starts": 5, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4816914, "gen": 6, "win_starts": 6, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 5, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=5 rx_total=5 wakeups=4"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4816914, "gen": 6, "win_starts": 6, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 6, "event": "client_reconnected", "detail": "old_srv=4808722 new_srv=4816914 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=5 wakeups=5"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4816914, "gen": 6, "win_starts": 6, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4825106, "gen": 7, "win_starts": 7, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 6, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=6 rx_total=6 wakeups=5"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4825106, "gen": 7, "win_starts": 7, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 251, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 7, "event": "client_reconnected", "detail": "old_srv=4816914 new_srv=4825106 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=6 wakeups=6"}
+{"ts_s": 251, "component": "aegis_sensor_rm", "pid": 4825106, "gen": 7, "win_starts": 7, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4833298, "gen": 8, "win_starts": 8, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 7, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=7 rx_total=7 wakeups=6"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4833298, "gen": 8, "win_starts": 8, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 8, "event": "client_reconnected", "detail": "old_srv=4825106 new_srv=4833298 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=7 wakeups=7"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4833298, "gen": 8, "win_starts": 8, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4841490, "gen": 9, "win_starts": 9, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 8, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=8 rx_total=8 wakeups=7"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4841490, "gen": 9, "win_starts": 9, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 252, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 9, "event": "client_reconnected", "detail": "old_srv=4833298 new_srv=4841490 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=8 wakeups=8"}
+{"ts_s": 252, "component": "aegis_sensor_rm", "pid": 4841490, "gen": 9, "win_starts": 9, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4849682, "gen": 10, "win_starts": 10, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 9, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=9 rx_total=9 wakeups=8"}
+{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4849682, "gen": 10, "win_starts": 10, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 253, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 10, "event": "client_reconnected", "detail": "old_srv=4841490 new_srv=4849682 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=9 wakeups=9"}
+{"ts_s": 253, "component": "aegis_sensor_rm", "pid": 4849682, "gen": 10, "win_starts": 10, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4857874, "gen": 11, "win_starts": 11, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 10, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=10 rx_total=10 wakeups=9"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4857874, "gen": 11, "win_starts": 11, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 11, "event": "client_reconnected", "detail": "old_srv=4849682 new_srv=4857874 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=10 wakeups=10"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4857874, "gen": 11, "win_starts": 11, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4861970, "gen": 12, "win_starts": 12, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 11, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=11 rx_total=11 wakeups=10"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4861970, "gen": 12, "win_starts": 12, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 12, "event": "client_reconnected", "detail": "old_srv=4857874 new_srv=4861970 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=11 wakeups=11"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4861970, "gen": 12, "win_starts": 12, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4866066, "gen": 13, "win_starts": 13, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 12, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=12 rx_total=12 wakeups=11"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4866066, "gen": 13, "win_starts": 13, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 254, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 13, "event": "client_reconnected", "detail": "old_srv=4861970 new_srv=4866066 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=12 wakeups=12"}
+{"ts_s": 254, "component": "aegis_sensor_rm", "pid": 4866066, "gen": 13, "win_starts": 13, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4870162, "gen": 14, "win_starts": 14, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 13, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=13 rx_total=13 wakeups=12"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4870162, "gen": 14, "win_starts": 14, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 14, "event": "client_reconnected", "detail": "old_srv=4866066 new_srv=4870162 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=13 wakeups=13"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4870162, "gen": 14, "win_starts": 14, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4874258, "gen": 15, "win_starts": 15, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 14, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=14 rx_total=14 wakeups=13"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4874258, "gen": 15, "win_starts": 15, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 15, "event": "client_reconnected", "detail": "old_srv=4870162 new_srv=4874258 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=14 wakeups=14"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4874258, "gen": 15, "win_starts": 15, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4878354, "gen": 16, "win_starts": 16, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 15, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=15 rx_total=15 wakeups=14"}
+{"ts_s": 255, "component": "aegis_sensor_rm", "pid": 4878354, "gen": 16, "win_starts": 16, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 255, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 16, "event": "client_reconnected", "detail": "old_srv=4874258 new_srv=4878354 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=15 wakeups=15"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4878354, "gen": 16, "win_starts": 16, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4882450, "gen": 17, "win_starts": 17, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 16, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=16 rx_total=16 wakeups=15"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4882450, "gen": 17, "win_starts": 17, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 17, "event": "client_reconnected", "detail": "old_srv=4878354 new_srv=4882450 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=16 wakeups=16"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4882450, "gen": 17, "win_starts": 17, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4886546, "gen": 18, "win_starts": 18, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 17, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=17 rx_total=17 wakeups=16"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4886546, "gen": 18, "win_starts": 18, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 256, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 18, "event": "client_reconnected", "detail": "old_srv=4882450 new_srv=4886546 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=17 wakeups=17"}
+{"ts_s": 256, "component": "aegis_sensor_rm", "pid": 4886546, "gen": 18, "win_starts": 18, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4890642, "gen": 19, "win_starts": 19, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 18, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=18 rx_total=18 wakeups=17"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4890642, "gen": 19, "win_starts": 19, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 19, "event": "client_reconnected", "detail": "old_srv=4886546 new_srv=4890642 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=18 wakeups=18"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4890642, "gen": 19, "win_starts": 19, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4894738, "gen": 20, "win_starts": 20, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 19, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=19 rx_total=19 wakeups=18"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4894738, "gen": 20, "win_starts": 20, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 20, "event": "client_reconnected", "detail": "old_srv=4890642 new_srv=4894738 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=19 wakeups=19"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4894738, "gen": 20, "win_starts": 20, "event": "ham_attached", "detail": "armed_for_restart"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4898834, "gen": 21, "win_starts": 21, "event": "rm_started", "detail": "managed_by_ham"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 20, "event": "ham_pulse_received", "detail": "code=AEGIS_PULSE_RM_DEATH(10) val=20 rx_total=20 wakeups=19"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4898834, "gen": 21, "win_starts": 21, "event": "config_synced", "detail": "config_gain=250"}
+{"ts_s": 257, "component": "aegis_ctrl_client", "pid": 4751381, "gen": 21, "event": "client_reconnected", "detail": "old_srv=4894738 new_srv=4898834 fd=3 mode=PRIMARY gain=250 attempts=1 pulses=20 wakeups=20"}
+{"ts_s": 257, "component": "aegis_sensor_rm", "pid": 4898834, "gen": 21, "win_starts": 21, "event": "ham_attached", "detail": "armed_for_restart"}

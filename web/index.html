@@ -67,9 +67,11 @@
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
-          <svg class="brand-mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-            <rect x="2" y="2" width="16" height="16" rx="3" fill="none" stroke="#18B89A" stroke-width="1.6" />
-            <path d="M5 10h3l1.5-3.5L11.5 13.5L13 10h2" fill="none" stroke="#18B89A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="4" fill="#121821" stroke="#3B4D66" stroke-width="1.2" />
+            <path d="M12 4.5L18 7v4.8c0 3.7-2.6 6-6 7.2-3.4-1.2-6-3.5-6-7.2V7z" fill="#141C27" stroke="#18B89A" stroke-width="1.4" stroke-linejoin="round" />
+            <path d="M7.5 11.8h2.2l1.2-2.6 1.6 5.2 1.1-3.1 1 .5h2" fill="none" stroke="#18B89A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="16.6" cy="11.8" r="1.2" fill="#4DA3FF" />
           </svg>
           <span class="brand-name">QNX-HAM Studio</span>
         </div>
@@ -254,7 +256,7 @@
               <rect x="44" y="220" width="218" height="106" rx="6" fill="#141C27" stroke="#18B89A" stroke-width="1.6" />
               <text x="58" y="244" class="svg-node-title">aegis_sensor_rm</text>
               <text x="58" y="264" class="svg-node-mono" id="svg-rm-pid">PID: -  |  Active</text>
-              <text x="58" y="284" class="svg-node-mono" style="font-size:10px" id="svg-rm-gain">/dev/aegis/telemetry (Gain 250)</text>
+              <text x="58" y="284" class="svg-node-mono svg-node-mono-sm" id="svg-rm-gain">/dev/aegis/telemetry (Gain 250)</text>
               <text x="58" y="304" class="svg-node-sub" id="svg-rm-sub">resmgr_attach + ham_attach_self</text>
             </g>
 
@@ -277,8 +279,11 @@
             </g>
           </svg>
 
-          <!-- Dynamic Declarative YAML Architecture Graph (Renders ANY multi-RM YAML + SPOF badges live) -->
+          <!-- Dynamic Declarative YAML Architecture Graph (Renders ANY multi-RM YAML + clickable SPOF badges) -->
           <svg id="spec-svg" class="hidden" viewBox="0 0 760 404" role="img" aria-label="Dynamic YAML HA topology and inline SPOF audit diagram"></svg>
+
+          <!-- Dynamic Live /proc/ham Multi-Entity Runtime Graph (Auto-renders any discovered entities in Live mode) -->
+          <svg id="live-multi-svg" class="hidden" viewBox="0 0 760 404" role="img" aria-label="Live /proc/ham discovered multi-entity QNX 8.0 topology"></svg>
         </div>
 
         <!-- Fault Injection Control Strip -->
@@ -351,6 +356,7 @@
               <span class="mono-meta" id="ham-tree-meta">/proc/ham Virtual Filesystem</span>
               <button type="button" class="mini-btn mini-accent" id="btn-export-ham-yaml">Import to Auditor</button>
             </div>
+            <div class="ham-entities-actions" id="ham-entities-actions"></div>
             <pre class="code-box" id="ham-tree-box"></pre>
           </div>
         </div>
@@ -382,8 +388,11 @@
         <div class="tab-panel" id="tab-cscan" role="tabpanel">
           <div class="panel-toolbar">
             <label class="sr-only" for="cscan-sample-select">C/C++ Sample</label>
-            <select id="cscan-sample-select" class="select-ctrl"></select>
-            <button type="button" class="mini-btn mini-accent" id="btn-run-cscan">Scan C Source</button>
+            <select id="cscan-sample-select" class="select-ctrl cscan-select"></select>
+            <div class="btn-group">
+              <button type="button" class="mini-btn mini-accent" id="btn-run-cscan">Scan</button>
+              <button type="button" class="mini-btn" id="btn-download-sarif" disabled>SARIF</button>
+            </div>
           </div>
           <textarea id="cscan-editor" class="yaml-editor mono" spellcheck="false" placeholder="Paste QNX 8.0 C/C++ Resource Manager or HA client source..."></textarea>
           <div class="audit-verdict" id="cscan-verdict"></div>
@@ -404,7 +413,7 @@
         <div class="tab-panel" id="tab-proof" role="tabpanel">
           <div class="panel-toolbar">
             <span class="mono-meta" id="proof-meta">Real QNX 8.0 QEMU Capture</span>
-            <span class="mono-meta txt-ok">SHA-256 Verified</span>
+            <span class="mono-meta txt-ok" id="proof-sha-badge">SHA-256 Verified</span>
           </div>
           <div class="proof-table-wrap">
             <table class="proof-table">

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import socket
 from pathlib import Path
 from typing import Any
@@ -20,17 +21,42 @@ from .auditor import audit_topology
 from .c_scanner import scan_c_text
 from .codegen import generate_all_scaffold_files
 from .ham_inspector import ham_tree_to_topology_yaml
+from .image_checker import check_image_text
 from .mcp_server import handle_mcp_request
-from .reports import audit_to_junit_xml, proof_to_junit_xml, proof_to_markdown, verify_sha256_manifest
+from .reports import (
+    audit_to_junit_xml,
+    audit_to_sarif,
+    c_scan_to_sarif,
+    image_check_to_sarif,
+    proof_to_junit_xml,
+    proof_to_markdown,
+    verify_sha256_manifest,
+)
 from .schema import load_topology_text
 
+_SAFE_ENTITY_RE = re.compile(r"\A[A-Za-z0-9_-]{1,64}\Z")
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._/-]+")
+
 MAX_REQUEST_BODY_BYTES = 262_144  # 256 KiB
+MAX_AGENT_RESPONSE_BYTES = 262_144  # 256 KiB
+
+
+def _sanitize_display_filename(name: str, default: str) -> str:
+    cleaned = name.replace("\\", "/").strip()
+    parts = [p for p in cleaned.split("/") if p and p not in (".", "..")]
+    joined = "/".join(parts)
+    joined = _SAFE_FILENAME_RE.sub("_", joined).strip("./")
+    if not joined:
+        return default
+    return joined[:128]
 
 FAVICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
-    '<rect x="1" y="1" width="18" height="18" rx="3" fill="#0d1117" stroke="#18b89a" stroke-width="1.6"/>'
-    '<path d="M4.5 10h3l1.5-3.5L11 13.5L12.5 10h3" fill="none" stroke="#18b89a" stroke-width="1.6" '
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    '<rect x="1" y="1" width="22" height="22" rx="4" fill="#0d1117" stroke="#3b4d66" stroke-width="1.4"/>'
+    '<path d="M12 4.5L18 7v4.8c0 3.7-2.6 6-6 7.2-3.4-1.2-6-3.5-6-7.2V7z" fill="#141c27" stroke="#18b89a" stroke-width="1.5" stroke-linejoin="round"/>'
+    '<path d="M7.5 11.8h2.2l1.2-2.6 1.6 5.2 1.1-3.1 1 .5h2" fill="none" stroke="#18b89a" stroke-width="1.5" '
     'stroke-linecap="round" stroke-linejoin="round"/>'
+    '<circle cx="16.6" cy="11.8" r="1.2" fill="#4da3ff"/>'
     "</svg>"
 )
 
@@ -38,10 +64,11 @@ SECURITY_HEADERS: dict[str, str] = {
     "Content-Security-Policy": (
         "default-src 'self'; "
         "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "style-src 'self' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data:; "
         "connect-src 'self'; "
+        "object-src 'none'; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'"
@@ -65,9 +92,18 @@ class InjectRequest(BaseModel):
     action: str = Field(..., min_length=1, max_length=32)
 
 
+class KillEntityRequest(BaseModel):
+    entity_name: str = Field(..., min_length=1, max_length=64)
+
+
 class ScanCRequest(BaseModel):
     source_text: str = Field(..., min_length=1, max_length=131_072)
     filename: str = Field(default="driver.c", min_length=1, max_length=128)
+
+
+class CheckImageRequest(BaseModel):
+    image_text: str = Field(..., min_length=1, max_length=131_072)
+    filename: str = Field(default="system_files.custom", min_length=1, max_length=128)
 
 
 def _send_live_agent_cmd(host: str, port: int, cmd: str, agent_token: str = "", timeout: float = 4.0) -> dict[str, Any]:
@@ -75,10 +111,14 @@ def _send_live_agent_cmd(host: str, port: int, cmd: str, agent_token: str = "", 
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.sendall((wire + "\n").encode("utf-8"))
         chunks: list[bytes] = []
+        total_bytes = 0
         while True:
             part = sock.recv(4096)
             if not part:
                 break
+            total_bytes += len(part)
+            if total_bytes > MAX_AGENT_RESPONSE_BYTES:
+                raise RuntimeError(f"QNX target agent response exceeded {MAX_AGENT_RESPONSE_BYTES} byte limit.")
             chunks.append(part)
         raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
         if not raw:
@@ -183,9 +223,10 @@ def create_app(
 
     @app.get("/og-preview.png", include_in_schema=False)
     def og_preview() -> Response:
-        img = root / "docs" / "assets" / "workbench-guardian-promotion.png"
-        if img.is_file():
-            return FileResponse(str(img), media_type="image/png")
+        for fname in ("devpost-cover.png", "workbench-guardian-promotion.png"):
+            img = root / "docs" / "assets" / fname
+            if img.is_file():
+                return FileResponse(str(img), media_type="image/png")
         raise HTTPException(status_code=404, detail="Preview image not found.")
 
     @app.get("/robots.txt", include_in_schema=False)
@@ -277,9 +318,16 @@ def create_app(
                 {
                     "id": "scan_c_source",
                     "name": "QNX 8.0 C/C++ HAM Anti-Pattern Scanner",
-                    "description": "Scans real QNX C/C++ source code against 8 rules (QNXC001-QNXC008: HAMHBEATMIN, _IO_STAT/EEXIST deadlock, CONDHBEATMISSEDHIGH SIGKILL, legacy libha).",
-                    "tags": ["qnx", "c11", "static-analysis", "libham", "migration"],
+                    "description": "Scans real QNX C/C++ source code against 12 rules (QNXC001-QNXC012) with SARIF 2.1.0 & JUnit XML export.",
+                    "tags": ["qnx", "c11", "static-analysis", "libham", "sarif", "migration"],
                     "examples": ["Scan examples/flawed_lidar_driver.c for QNX 8.0 HAM bugs"],
+                },
+                {
+                    "id": "check_qnx_image",
+                    "name": "QNX 8.0 mkqnximage / IFS HAM Checker",
+                    "description": "Audits system_files.custom and .build IFS files against QNXIMG001-QNXIMG006 (libham.so.2, ham, hamctrl, waitfor /proc/ham).",
+                    "tags": ["qnx", "ifs", "mkqnximage", "deployment", "ci"],
+                    "examples": ["Check examples/flawed_system_files.custom before building QNX IFS"],
                 },
                 {
                     "id": "inspect_proof_evidence",
@@ -348,6 +396,7 @@ def create_app(
             "advice": advice,
             "spec": spec.model_dump(),
             "junit_xml": audit_to_junit_xml(report),
+            "sarif": json.loads(audit_to_sarif(report)),
         }
 
     @app.post("/api/generate", tags=["Topologies"], summary="Generate hardened multi-entity QNX 8.0 C11 scaffold and Makefile")
@@ -376,13 +425,29 @@ def create_app(
                 samples.append({"name": label, "source_text": fpath.read_text(encoding="utf-8", errors="replace")})
         return {"samples": samples}
 
-    @app.post("/api/scan-c", tags=["C Scanner"], summary="Static-scan real QNX C/C++ source for HAM/ResMgr anti-patterns")
+    @app.post("/api/scan-c", tags=["C Scanner"], summary="Static-scan real QNX C/C++ source for 12 HAM/ResMgr anti-patterns (+ SARIF 2.1.0)")
     def api_scan_c(req: ScanCRequest) -> dict[str, Any]:
+        safe_name = _sanitize_display_filename(req.filename, "driver.c")
         try:
-            report = scan_c_text(req.source_text, filename=req.filename)
+            report = scan_c_text(req.source_text, filename=safe_name)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid C source scan request: {exc}") from exc
-        return {"report": report.to_dict()}
+        return {
+            "report": report.to_dict(),
+            "sarif": json.loads(c_scan_to_sarif(report)),
+        }
+
+    @app.post("/api/check-image", tags=["Image Checker"], summary="Static-check QNX mkqnximage system_files.custom or .build IFS file")
+    def api_check_image(req: CheckImageRequest) -> dict[str, Any]:
+        safe_name = _sanitize_display_filename(req.filename, "system_files.custom")
+        try:
+            report = check_image_text(req.image_text, filename=safe_name)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid image check request: {exc}") from exc
+        return {
+            "report": report.to_dict(),
+            "sarif": json.loads(image_check_to_sarif(report)),
+        }
 
     @app.post("/api/synthesize", tags=["Topologies"], summary="Synthesize a validated QNX 8.0 HA topology from natural language")
     def api_synthesize(req: SynthesizeRequest, request: Request) -> dict[str, Any]:
@@ -406,12 +471,14 @@ def create_app(
             else ""
         )
         ham_tree = _load_json_safe(evidence_dir / "ham_tree.json", None)
+        multi_rm_proof = _load_json_safe(evidence_dir / "multi_rm_proof.json", None)
         sha_ok, sha_errors = verify_sha256_manifest(evidence_dir)
         return {
             "summary": summary,
             "timeline": timeline,
             "ham_log": ham_log,
             "ham_tree": ham_tree,
+            "multi_rm_proof": multi_rm_proof,
             "sha256_manifest": manifest,
             "sha256_verified": sha_ok,
             "sha256_errors": sha_errors,
@@ -442,7 +509,8 @@ def create_app(
         )
 
     @app.get("/api/live/status", tags=["Live Target"], summary="Poll live QNX 8.0 QEMU target microkernel state")
-    def api_live_status() -> dict[str, Any]:
+    def api_live_status(request: Request) -> dict[str, Any]:
+        _verify_api_token(request, state["api_token"])
         try:
             res = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"])
         except Exception as exc:
@@ -454,7 +522,8 @@ def create_app(
         return res
 
     @app.get("/api/live/ham-tree", tags=["Live Target"], summary="Introspect live QNX 8.0 /proc/ham tree and reverse-export YAML")
-    def api_live_ham_tree() -> dict[str, Any]:
+    def api_live_ham_tree(request: Request) -> dict[str, Any]:
+        _verify_api_token(request, state["api_token"])
         try:
             tree = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "INSPECT_HAM", state["agent_token"])
         except Exception as exc:
@@ -476,14 +545,37 @@ def create_app(
             "sigsegv": "INJECT_SIGSEGV",
             "deadlock": "INJECT_DEADLOCK",
             "kill_ham": "INJECT_KILL_HAM",
+            "raise_fault": "INJECT_RAISE_FAULT",
         }
         cmd = allowed.get(req.action)
         if cmd is None:
             raise HTTPException(status_code=400, detail=f"Unsupported live inject action: {req.action}")
         try:
-            return _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], cmd, state["agent_token"])
+            res = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], cmd, state["agent_token"])
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Live QNX QEMU target unreachable: {exc}") from exc
+        if res.get("ok") is False and res.get("error") == "unauthorized":
+            raise HTTPException(status_code=401, detail="QNX target agent error: unauthorized")
+        return res
+
+    @app.post("/api/live/kill-entity", tags=["Live Target"], summary="Send SIGKILL to any /proc/ham discovered entity by name")
+    def api_live_kill_entity(req: KillEntityRequest, request: Request) -> dict[str, Any]:
+        _verify_api_token(request, state["api_token"])
+        ename = req.entity_name
+        if not _SAFE_ENTITY_RE.match(ename):
+            raise HTTPException(status_code=400, detail="Invalid HAM entity name; allowed characters: [A-Za-z0-9_-].")
+        try:
+            res = _send_live_agent_cmd(
+                state["qemu_host"],
+                state["qemu_port"],
+                f"KILL_ENTITY {ename}",
+                state["agent_token"],
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Live QNX QEMU target unreachable: {exc}") from exc
+        if res.get("ok") is False and res.get("error") == "unauthorized":
+            raise HTTPException(status_code=401, detail="QNX target agent error: unauthorized")
+        return res
 
     if web_dir.exists():
         app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")

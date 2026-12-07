@@ -15,15 +15,22 @@
 #define AEGIS_EVENT_LOG           "/tmp/aegis_events.jsonl"
 
 /* Custom QNX Pulse codes delivered by HAM (ham_action_notify_pulse) */
-#define AEGIS_PULSE_RM_DEATH      (_PULSE_CODE_MINAVAIL + 10)
-#define AEGIS_PULSE_HB_MISSED     (_PULSE_CODE_MINAVAIL + 11)
-#define AEGIS_PULSE_ESCALATED     (_PULSE_CODE_MINAVAIL + 12)
+#define AEGIS_PULSE_RM_DEATH       (_PULSE_CODE_MINAVAIL + 10)
+#define AEGIS_PULSE_HB_MISSED      (_PULSE_CODE_MINAVAIL + 11)
+#define AEGIS_PULSE_ESCALATED      (_PULSE_CODE_MINAVAIL + 12)
+#define AEGIS_PULSE_STATE_DEGRADED (_PULSE_CODE_MINAVAIL + 13)
+#define AEGIS_PULSE_FAULT_RAISED   (_PULSE_CODE_MINAVAIL + 14)
 
-/* HAM Entity State Machine constants (used with ham_entity_condition_state) */
-#define AEGIS_HSTATE_INIT         1U
-#define AEGIS_HSTATE_HEALTHY      2U
-#define AEGIS_HSTATE_DEGRADED     3U
-#define AEGIS_HSTATE_ESCALATED    4U
+/* HAM Entity State Machine constants (used with ham_condition_state / ham_entity_condition_state) */
+#define AEGIS_HSTATE_INIT          1U
+#define AEGIS_HSTATE_HEALTHY       2U
+#define AEGIS_HSTATE_DEGRADED      3U
+#define AEGIS_HSTATE_ESCALATED     4U
+
+/* HAM Raised Condition constants (used with ham_condition_raise / ham_entity_condition_raise) */
+#define AEGIS_RAISE_TYPE_DRIFT     1U
+#define AEGIS_RAISE_CLASS_SENSOR   1U
+#define AEGIS_RAISE_SEV_WARN       2U
 
 #define AEGIS_DEFAULT_CONFIG_GAIN 100U
 
@@ -55,7 +62,8 @@ typedef struct aegis_pulse_sub {
 #define DCMD_AEGIS_FREEZE_HB      __DION(_DCMD_AEGIS, 0x42)
 #define DCMD_AEGIS_TRIGGER_SEGV   __DION(_DCMD_AEGIS, 0x43)
 #define DCMD_AEGIS_RESUME_HB      __DION(_DCMD_AEGIS, 0x44)
-#define DCMD_AEGIS_SET_CONFIG     __DIOT(_DCMD_AEGIS, 0x45, uint32_t)
+#define DCMD_AEGIS_SET_CONFIG      __DIOT(_DCMD_AEGIS, 0x45, uint32_t)
 #define DCMD_AEGIS_SUBSCRIBE_PULSE __DIOT(_DCMD_AEGIS, 0x46, aegis_pulse_sub_t)
+#define DCMD_AEGIS_RAISE_FAULT     __DION(_DCMD_AEGIS, 0x47)
 
 #endif /* AEGIS_PROTO_H */

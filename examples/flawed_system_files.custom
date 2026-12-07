@@ -1,0 +1,17 @@
+# Intentionally flawed QNX 8.0 mkqnximage snippet / IFS fragment
+# Demonstrates `qnx-ham check-image examples/flawed_system_files.custom`:
+#   - QNXIMG001: missing lib/libham.so.2=usr/lib/libham.so.2
+#   - QNXIMG002: missing [type=link] lib/libham.so=libham.so.2
+#   - QNXIMG003: missing bin/ham=usr/sbin/ham
+#   - QNXIMG004: missing bin/hamctrl=usr/sbin/hamctrl
+#   - QNXIMG005: [+script] launches HAM services without `waitfor /proc/ham`
+#   - QNXIMG006: references legacy QNX 7.1 libha.so (absent in QNX SDP 8.0)
+
+[+script] startup-script = {
+    /system/bin/ham -vv &
+    /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry &
+}
+
+lib/libha.so.1=usr/lib/libha.so.1
+bin/aegis_sensor_rm=/tmp/staging/aegis_sensor_rm
+bin/aegis_ctrl_client=/tmp/staging/aegis_ctrl_client

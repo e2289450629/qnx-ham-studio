@@ -309,7 +309,7 @@ def test_offline_advisor_synthesizes_custom_multi_domain_topologies() -> None:
     assert "aarch64le" in uav["yaml"]
 
 
-def test_c_scanner_passes_target_suite_and_catches_flawed_driver() -> None:
+def test_c_scanner_passes_target_suite_and_catches_flawed_driver(tmp_path: Path) -> None:
     from qnx_ham_studio.c_scanner import scan_c_path
 
     clean = scan_c_path(REPO_ROOT / "target" / "src")
@@ -321,11 +321,78 @@ def test_c_scanner_passes_target_suite_and_catches_flawed_driver() -> None:
     flawed = scan_c_path(REPO_ROOT / "examples" / "flawed_lidar_driver.c")
     assert flawed.passed is False
     found_rules = {f.rule_id for f in flawed.findings}
-    for expected in ("QNXC001", "QNXC002", "QNXC003", "QNXC005", "QNXC006", "QNXC008"):
+    for expected in (
+        "QNXC001", "QNXC002", "QNXC003", "QNXC005", "QNXC006",
+        "QNXC008", "QNXC009", "QNXC010", "QNXC011", "QNXC012",
+    ):
         assert expected in found_rules, f"Missing {expected} in {found_rules}"
 
+    sarif_out = tmp_path / "scan.sarif"
+    junit_out = tmp_path / "scan.xml"
     assert cli_main(["scan", str(REPO_ROOT / "target" / "src"), "--strict"]) == 0
-    assert cli_main(["scan", str(REPO_ROOT / "examples" / "flawed_lidar_driver.c")]) == 1
+    assert cli_main([
+        "scan",
+        str(REPO_ROOT / "examples" / "flawed_lidar_driver.c"),
+        "--sarif", str(sarif_out),
+        "--junit", str(junit_out),
+    ]) == 1
+
+    sarif = json.loads(sarif_out.read_text(encoding="utf-8"))
+    assert sarif["version"] == "2.1.0"
+    sarif_rules = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert {"QNXC001", "QNXC009", "QNXC010", "QNXC011", "QNXC012"} <= sarif_rules
+    junit_root = ET.fromstring(junit_out.read_text(encoding="utf-8"))
+    assert int(junit_root.attrib["failures"]) == flawed.error_count
+
+
+def test_codegen_blackbox_external_supervisor_and_image_checker(tmp_path: Path) -> None:
+    from qnx_ham_studio.c_scanner import scan_c_path
+    from qnx_ham_studio.image_checker import check_image_path
+
+    bb_topo = REPO_ROOT / "topologies" / "blackbox-external-ha.yaml"
+    bb_spec = load_topology(bb_topo)
+    bb_audit = audit_topology(bb_spec, bb_topo.read_text(encoding="utf-8"))
+    assert bb_audit.passed is True
+    assert bb_audit.error_count == 0
+    assert bb_audit.warning_count == 0
+
+    bb_dir = tmp_path / "blackbox"
+    written = write_scaffold(bb_spec, bb_dir)
+    assert "vendor_imu_daemon_supervisor.c" in written
+    sup_src = written["vendor_imu_daemon_supervisor.c"].read_text(encoding="utf-8")
+    assert "ham_attach(" in sup_src
+    assert "ham_entity(" in sup_src
+    assert "CONDABNORMALDEATH" in sup_src
+    assert "HENTITYKEEPONDEATH" in sup_src
+    assert '"/opt/vendor/bin/vendor_imu_daemon", "-p", "/dev/vendor/imu0", NULL' in sup_src
+
+    scan_bb = scan_c_path(bb_dir)
+    assert scan_bb.passed is True
+    assert scan_bb.error_count == 0
+    assert scan_bb.warning_count == 0
+
+    # QNX 8.0 image / IFS checker (QNXIMG001-QNXIMG006)
+    valid_img = check_image_path(REPO_ROOT / "examples" / "valid_system_files.custom")
+    assert valid_img.passed is True
+    assert valid_img.error_count == 0
+    assert valid_img.warning_count == 0
+    assert cli_main(["check-image", str(REPO_ROOT / "examples" / "valid_system_files.custom"), "--strict"]) == 0
+
+    flawed_img = check_image_path(REPO_ROOT / "examples" / "flawed_system_files.custom")
+    assert flawed_img.passed is False
+    img_rules = {f.rule_id for f in flawed_img.findings}
+    assert {"QNXIMG001", "QNXIMG002", "QNXIMG003", "QNXIMG004", "QNXIMG005", "QNXIMG006"} <= img_rules
+
+    img_sarif = tmp_path / "img.sarif"
+    img_junit = tmp_path / "img.xml"
+    assert cli_main([
+        "check-image",
+        str(REPO_ROOT / "examples" / "flawed_system_files.custom"),
+        "--sarif", str(img_sarif),
+        "--junit", str(img_junit),
+    ]) == 1
+    assert json.loads(img_sarif.read_text(encoding="utf-8"))["version"] == "2.1.0"
+    assert int(ET.fromstring(img_junit.read_text(encoding="utf-8")).attrib["failures"]) == flawed_img.error_count
 
 
 def test_ham_tree_reverse_discovery_exports_valid_yaml() -> None:
@@ -424,7 +491,7 @@ def test_cli_exit_codes_nonloopback_guard_and_skill_commands(tmp_path: Path) -> 
 
     # Verify every command mentioned in skills/qnx-ham/SKILL.md exists and has no stale -lha claims
     skill_text = (REPO_ROOT / "skills" / "qnx-ham" / "SKILL.md").read_text(encoding="utf-8")
-    for subcmd in ("audit", "scan", "inspect", "generate", "synthesize", "check-evidence", "serve", "mcp"):
+    for subcmd in ("audit", "scan", "check-image", "inspect", "generate", "synthesize", "check-evidence", "serve", "mcp"):
         assert f"qnx-ham {subcmd}" in skill_text
     import re
 
@@ -455,11 +522,16 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     assert '"FAQPage"' in r_root.text
     assert r_root.headers["x-content-type-options"] == "nosniff"
     assert r_root.headers["x-frame-options"] == "DENY"
-    assert "default-src 'self'" in r_root.headers["content-security-policy"]
+    csp = r_root.headers["content-security-policy"]
+    assert "default-src 'self'" in csp
+    assert "object-src 'none'" in csp
+    assert "'unsafe-inline'" not in csp
 
-    # Check app.js escapes quotes to prevent attribute XSS
+    # Check app.js escapes quotes and contains zero inline style= attributes (strict CSP compliance)
     app_js = (REPO_ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert "&quot;" in app_js and "&#39;" in app_js
+    assert 'style="' not in app_js
+    assert 'style="' not in r_root.text
 
     # 2. Favicon, og-preview, robots.txt, llms.txt, A2A Agent Card
     r_fav = client.get("/favicon.ico")
@@ -511,14 +583,18 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     r_big = client.post("/api/audit", content=b"{" + b" " * 270_000 + b"}", headers={"Content-Type": "application/json"})
     assert r_big.status_code == 413
 
-    # /api/live/inject, /api/synthesize, and /mcp require X-API-Key / Bearer token when api_token is set
+    # /api/live/status, /api/live/ham-tree, /api/live/inject, /api/synthesize, and /mcp require auth when api_token is set
     auth_headers = {"Authorization": "Bearer test-secret-token"}
+    assert client.get("/api/live/status").status_code == 401
+    assert client.get("/api/live/ham-tree").status_code == 401
     r_unauth = client.post("/api/live/inject", json={"action": "sigkill"})
     assert r_unauth.status_code == 401
     r_wrong = client.post("/api/live/inject", json={"action": "sigkill"}, headers={"X-API-Key": "wrong"})
     assert r_wrong.status_code == 401
     r_bad_act = client.post("/api/live/inject", json={"action": "unknown"}, headers=auth_headers)
     assert r_bad_act.status_code == 400
+    # Trailing newline in entity_name must be rejected (\A...\Z)
+    assert client.post("/api/live/kill-entity", json={"entity_name": "aegis_sensor_rm\n"}, headers=auth_headers).status_code == 400
 
     assert client.post("/api/synthesize", json={"prompt": "ADAS"}).status_code == 401
     r_syn = client.post("/api/synthesize", json={"prompt": "Automotive ADAS radar brake monitor"}, headers=auth_headers)
@@ -542,14 +618,37 @@ def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
 
     r_tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=auth_headers)
     tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
-    assert {"audit_topology", "generate_scaffold", "synthesize_topology", "scan_c_source", "get_proof_evidence"} <= tool_names
+    assert {"audit_topology", "generate_scaffold", "synthesize_topology", "scan_c_source", "check_qnx_image", "get_proof_evidence"} <= tool_names
 
-    # C Scanner REST + MCP endpoints
+    # C Scanner + Image Checker REST + MCP endpoints
     r_cex = client.get("/api/examples/c")
     assert r_cex.status_code == 200 and len(r_cex.json()["samples"]) >= 2
     flawed_c = (REPO_ROOT / "examples" / "flawed_lidar_driver.c").read_text(encoding="utf-8")
     r_cscan = client.post("/api/scan-c", json={"source_text": flawed_c, "filename": "flawed_lidar_driver.c"})
     assert r_cscan.status_code == 200 and r_cscan.json()["report"]["passed"] is False
+    assert r_cscan.json()["sarif"]["version"] == "2.1.0"
+
+    flawed_img_text = (REPO_ROOT / "examples" / "flawed_system_files.custom").read_text(encoding="utf-8")
+    r_img = client.post("/api/check-image", json={"image_text": flawed_img_text, "filename": "flawed_system_files.custom"})
+    assert r_img.status_code == 200 and r_img.json()["report"]["passed"] is False
+    assert r_img.json()["sarif"]["version"] == "2.1.0"
+
+    r_mcp_img = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 28,
+            "method": "tools/call",
+            "params": {"name": "check_qnx_image", "arguments": {"image_text": flawed_img_text}},
+        },
+        headers=auth_headers,
+    )
+    assert r_mcp_img.status_code == 200
+    assert json.loads(r_mcp_img.json()["result"]["content"][0]["text"])["passed"] is False
+
+    # /api/live/kill-entity auth & entity name validation
+    assert client.post("/api/live/kill-entity", json={"entity_name": "aegis_sensor_rm"}).status_code == 401
+    assert client.post("/api/live/kill-entity", json={"entity_name": "../etc"}, headers=auth_headers).status_code == 400
 
     r_mcp_scan = client.post(
         "/mcp",
@@ -655,3 +754,196 @@ def test_mcp_stdio_server_roundtrip() -> None:
     assert responses[1]["id"] == 2 and responses[1]["result"]["isError"] is False
     synth = json.loads(responses[1]["result"]["content"][0]["text"])
     assert synth["audit"]["passed"] is True
+
+
+def test_security_audit_regressions_dos_redos_scanner_image_inspector_mcp() -> None:
+    import time
+    from fastapi.testclient import TestClient
+
+    from qnx_ham_studio.c_scanner import scan_c_text
+    from qnx_ham_studio.ham_inspector import ham_tree_to_topology_yaml
+    from qnx_ham_studio.image_checker import check_image_text
+    from qnx_ham_studio.mcp_server import handle_mcp_request
+    from qnx_ham_studio.server import create_app
+
+    # C1: Exponentiation bomb in ham_attach_self() must NOT hang or execute pow()
+    t0 = time.monotonic()
+    bomb_c = '#include <ha/ham.h>\nint f(void) { ham_attach_self("x", 9**9**9, 1, 2, 0); return 0; }\n'
+    rep_bomb = scan_c_text(bomb_c, filename="bomb.c")
+    assert time.monotonic() - t0 < 1.0
+    assert rep_bomb.files_scanned == 1
+
+    # C2: ReDoS path input must fail quickly, and trailing newline in POSIX path must be rejected
+    t0 = time.monotonic()
+    redos_yaml = (
+        "apiVersion: qnx-ham-studio/v1\n"
+        "metadata:\n  name: redos\n"
+        "entities:\n  - id: rm1\n    name: rm1\n    kind: resource_manager\n"
+        f"    mount_path: /{'a' * 36}!\n"
+        "    binary: /system/bin/rm1\n"
+    )
+    with pytest.raises(Exception):
+        load_topology_text(redos_yaml)
+    assert time.monotonic() - t0 < 0.5
+
+    nl_yaml = (
+        "apiVersion: qnx-ham-studio/v1\n"
+        "metadata:\n  name: nl-test\n"
+        "entities:\n  - id: rm1\n    name: rm1\n    kind: resource_manager\n"
+        '    mount_path: "/dev/aegis/ok\\n"\n'
+        "    binary: /system/bin/rm1\n"
+    )
+    with pytest.raises(Exception):
+        load_topology_text(nl_yaml)
+
+    # H12: C scanner precision - static buffer is NOT stack-allocated (QNXC009),
+    # procmgr_ability checks each comma arg regardless of OR order (QNXC010), nested parens in QNXC012
+    precision_c = """
+#include <ha/ham.h>
+#include <sys/procmgr.h>
+void good_fn(void) {
+    static char big_static[8192];
+    (void)big_static;
+    procmgr_ability(0, PROCMGR_AOP_DENY | PROCMGR_AID_CLOCKSET, PROCMGR_AOP_ALLOW | PROCMGR_AID_SPAWN, PROCMGR_AID_EOL);
+    ham_action_restart(NULL, "r", "/bin/x", (HREARMAFTERRESTART | (HACTIONKEEPONDEATH)));
+}
+"""
+    rep_prec = scan_c_text(precision_c, filename="precision.c")
+    prec_rules = {f.rule_id for f in rep_prec.findings}
+    assert "QNXC009" not in prec_rules
+    assert "QNXC010" not in prec_rules
+    assert "QNXC012" not in prec_rules
+
+    bad_priv_c = """
+#include <ha/ham.h>
+#include <sys/procmgr.h>
+void bad_fn(void) {
+    procmgr_ability(0, PROCMGR_AID_SPAWN | PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY, PROCMGR_AID_EOL);
+    ham_action_restart(NULL, "r", "/bin/x", HREARMAFTERRESTART);
+}
+"""
+    rep_priv = scan_c_text(bad_priv_c, filename="bad_priv.c")
+    assert "QNXC010" in {f.rule_id for f in rep_priv.findings}
+
+    # H13: Image checker strips inline # comments and enforces waitfor ordering
+    commented_img = """
+# [type=link] /usr/lib/libham.so.2=/lib/libham.so.2
+/system/bin/ham=/system/bin/ham # fake comment
+[+script] startup-script = {
+    /system/bin/aegis_sensor_rm &
+    /system/bin/ham -v &
+    waitfor /proc/ham 5
+}
+"""
+    img_rep = check_image_text(commented_img, filename="commented.custom")
+    img_rules = {f.rule_id for f in img_rep.findings}
+    assert "QNXIMG001" in img_rules
+    assert "QNXIMG004" in img_rules
+
+    # H14: HAM inspector truncates >64-char entity names, deduplicates collisions, and clamps HB values
+    long_tree = {
+        "ok": True,
+        "proc_ham_mounted": True,
+        "ham_pid": 100,
+        "guardian_pid": 101,
+        "entities": [
+            {
+                "name": "very_long_entity_name_" + ("x" * 70) + "_1",
+                "info": "Entity type : ATTACHEDSELF\nHeartBeat Period : 999.000000000s\nHB Low Mark : 99\nHB High Mark : 99\n",
+                "conditions": [{"name": "on_death", "actions": ["restart", "fail_exec_fallback"]}],
+            },
+            {
+                "name": "very_long_entity_name_" + ("x" * 70) + "_2",
+                "info": "Entity type : ATTACHED\n",
+                "conditions": [{"name": "on_death", "actions": ["restart"]}],
+            },
+        ],
+    }
+    long_yaml = ham_tree_to_topology_yaml(long_tree)
+    long_spec = load_topology_text(long_yaml)
+    assert len(long_spec.entities) == 3  # 2 RMs + 1 fallback
+    assert all(len(e.id) <= 64 and len(e.name) <= 64 for e in long_spec.entities)
+    assert len({e.id for e in long_spec.entities}) == 3
+    assert long_spec.entities[0].self_attach is True
+    assert long_spec.entities[0].heartbeat.interval_ms == 60000
+    assert long_spec.entities[0].heartbeat.high_missed == 50
+    assert long_spec.entities[1].self_attach is False
+
+    # M7: Duplicate entity.name and self_attach:false + heartbeat.enabled:true caught & auto-repaired
+    m7_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: m7-check
+ham:
+  binary: /system/bin/ham
+  guardian: true
+entities:
+  - id: rm_a
+    name: shared_ham_name
+    kind: resource_manager
+    self_attach: false
+    mount_path: /dev/aegis/a
+    binary: /system/bin/rm_a
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        escalate_to: fb_a
+  - id: rm_b
+    name: shared_ham_name
+    kind: resource_manager
+    mount_path: /dev/aegis/b
+    binary: /system/bin/rm_b
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        escalate_to: fb_a
+  - id: fb_a
+    name: fb_a
+    kind: fallback
+    mount_path: /dev/aegis/a
+    binary: /system/bin/fb_a
+"""
+    m7_rep = audit_topology(load_topology_text(m7_yaml), m7_yaml)
+    assert m7_rep.passed is False
+    assert "HAM005" in {f.rule_id for f in m7_rep.findings}
+    assert "HAM002" in {f.rule_id for f in m7_rep.findings}
+    m7_fixed_spec = load_topology_text(m7_rep.repaired_yaml)
+    assert len({e.name for e in m7_fixed_spec.entities}) == len(m7_fixed_spec.entities)
+    assert m7_fixed_spec.entities[0].heartbeat.enabled is False
+
+    # M8: MCP rejects non-string arguments and unknown extra keys with isError=True, and returns None for notifications
+    r_non_str = handle_mcp_request(
+        REPO_ROOT,
+        {"jsonrpc": "2.0", "id": 91, "method": "tools/call", "params": {"name": "audit_topology", "arguments": {"yaml_text": 12345}}},
+    )
+    assert r_non_str is not None and r_non_str["result"]["isError"] is True
+
+    r_extra_key = handle_mcp_request(
+        REPO_ROOT,
+        {"jsonrpc": "2.0", "id": 92, "method": "tools/call", "params": {"name": "get_proof_evidence", "arguments": {"evil": 1}}},
+    )
+    assert r_extra_key is not None and r_extra_key["result"]["isError"] is True
+
+    assert handle_mcp_request(REPO_ROOT, {"jsonrpc": "2.0", "method": "tools/list", "params": {}}) is None
+
+    # H10 + M6: Filename sanitization in /api/scan-c
+    app = create_app(repo_root=REPO_ROOT, mode="replay")
+    tc = TestClient(app)
+    r_san = tc.post("/api/scan-c", json={"source_text": "int main(void){return 0;}\n", "filename": "../../../etc/passwd\n"})
+    assert r_san.status_code == 200
+    assert ".." not in r_san.json()["report"]["target"]
+    assert "\n" not in r_san.json()["report"]["target"]

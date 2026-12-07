@@ -13,9 +13,15 @@ from .auditor import audit_topology
 from .c_scanner import scan_c_path
 from .codegen import write_scaffold
 from .ham_inspector import ham_tree_to_topology_yaml
+from .image_checker import check_image_path
 from .mcp_server import serve_stdio
 from .reports import (
     audit_to_junit_xml,
+    audit_to_sarif,
+    c_scan_to_junit_xml,
+    c_scan_to_sarif,
+    image_check_to_junit_xml,
+    image_check_to_sarif,
     proof_to_junit_xml,
     proof_to_markdown,
     verify_sha256_manifest,
@@ -33,6 +39,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     if args.junit:
         Path(args.junit).write_text(audit_to_junit_xml(report), encoding="utf-8", newline="\n")
+    if args.sarif:
+        Path(args.sarif).write_text(audit_to_sarif(report, artifact_uri=path.as_posix()), encoding="utf-8", newline="\n")
     if args.write_repaired:
         Path(args.write_repaired).write_text(report.repaired_yaml, encoding="utf-8", newline="\n")
 
@@ -95,7 +103,11 @@ def cmd_check_evidence(args: argparse.Namespace) -> int:
     if not summary_path.exists():
         print(f"Error: {summary_path} not found.", file=sys.stderr)
         return 2
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"Error parsing {summary_path}: {exc}", file=sys.stderr)
+        return 1
     if args.junit:
         Path(args.junit).write_text(proof_to_junit_xml(summary), encoding="utf-8", newline="\n")
     if args.markdown:
@@ -176,6 +188,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def cmd_scan(args: argparse.Namespace) -> int:
     report = scan_c_path(args.target)
+    if args.sarif:
+        Path(args.sarif).write_text(c_scan_to_sarif(report), encoding="utf-8", newline="\n")
+    if args.junit:
+        Path(args.junit).write_text(c_scan_to_junit_xml(report), encoding="utf-8", newline="\n")
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
@@ -197,11 +213,42 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check_image(args: argparse.Namespace) -> int:
+    report = check_image_path(args.image_file)
+    if args.sarif:
+        Path(args.sarif).write_text(image_check_to_sarif(report), encoding="utf-8", newline="\n")
+    if args.junit:
+        Path(args.junit).write_text(image_check_to_junit_xml(report), encoding="utf-8", newline="\n")
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        status = "PASS" if report.passed else "FAIL"
+        print(
+            f"[{status}] image={report.target} "
+            f"errors={report.error_count} warnings={report.warning_count}"
+        )
+        for f in report.findings:
+            print(f"  - [{f.severity}] {f.rule_id} @ {f.file}:{f.line}: {f.title}")
+            if f.snippet:
+                print(f"      Line:    {f.snippet}")
+            print(f"      QNX Ref: {f.qnx_ref}")
+            print(f"      Fix:     {f.suggested_fix}")
+    if not report.passed:
+        return 1
+    if args.strict and report.warning_count > 0:
+        return 1
+    return 0
+
+
 def cmd_inspect(args: argparse.Namespace) -> int:
     from .server import _send_live_agent_cmd
 
     token = args.agent_token or os.environ.get("QNX_HAM_AGENT_TOKEN", "").strip()
-    tree = _send_live_agent_cmd(args.qemu_host, args.qemu_port, "INSPECT_HAM", token, timeout=5.0)
+    try:
+        tree = _send_live_agent_cmd(args.qemu_host, args.qemu_port, "INSPECT_HAM", token, timeout=5.0)
+    except Exception as exc:
+        print(f"Error connecting to QNX target agent ({args.qemu_host}:{args.qemu_port}): {exc}", file=sys.stderr)
+        return 1
     if tree.get("ok") is False:
         print(f"Error inspecting /proc/ham: {tree.get('error', 'unknown')}", file=sys.stderr)
         return 1
@@ -245,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--diff", action="store_true", help="Show unified YAML repair diff")
     p_audit.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
     p_audit.add_argument("--junit", help="Write JUnit XML report to path")
+    p_audit.add_argument("--sarif", help="Write SARIF 2.1.0 report to path")
     p_audit.add_argument("--write-repaired", help="Write auto-repaired YAML to path")
     p_audit.set_defaults(func=cmd_audit)
 
@@ -289,11 +337,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--repo-root", default=".")
     p_srv.set_defaults(func=cmd_serve)
 
-    p_scan = sub.add_parser("scan", help="Static-scan real QNX C/C++ source files for QNX 8.0 HAM/ResMgr anti-patterns")
+    p_scan = sub.add_parser("scan", help="Static-scan real QNX C/C++ source files for 12 QNX 8.0 HAM/ResMgr anti-patterns")
     p_scan.add_argument("target", help="Path to a .c/.h file or source directory")
     p_scan.add_argument("--json", action="store_true", help="Emit JSON output")
     p_scan.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
+    p_scan.add_argument("--sarif", help="Write SARIF 2.1.0 report to path")
+    p_scan.add_argument("--junit", help="Write JUnit XML report to path")
     p_scan.set_defaults(func=cmd_scan)
+
+    p_img = sub.add_parser("check-image", help="Static-check QNX mkqnximage system_files.custom or .build IFS files for HAM readiness")
+    p_img.add_argument("image_file", help="Path to system_files.custom or .build file")
+    p_img.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_img.add_argument("--strict", action="store_true", help="Exit 1 on warnings too")
+    p_img.add_argument("--sarif", help="Write SARIF 2.1.0 report to path")
+    p_img.add_argument("--junit", help="Write JUnit XML report to path")
+    p_img.set_defaults(func=cmd_check_image)
 
     p_insp = sub.add_parser("inspect", help="Introspect live QNX 8.0 /proc/ham tree and optionally export ha-topology.yaml")
     p_insp.add_argument("--qemu-host", default="127.0.0.1")

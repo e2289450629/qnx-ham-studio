@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="QNX-HAM Studio Banner">
+  <defs>
+    <pattern id="grid-bg" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1E2939" />
+    </pattern>
+  </defs>
+
+  <!-- Cold Slate Surface -->
+  <rect x="0" y="0" width="1200" height="300" rx="14" fill="#0D1117" />
+  <rect x="1" y="1" width="1198" height="298" rx="13" fill="url(#grid-bg)" opacity="0.7" />
+  <rect x="2" y="2" width="1196" height="296" rx="12" fill="none" stroke="#253041" stroke-width="2" />
+
+  <!-- Top Telemetry Accent Bar -->
+  <rect x="28" y="24" width="1144" height="2" fill="#253041" />
+  <rect x="28" y="24" width="220" height="2" fill="#18B89A" />
+  <rect x="256" y="24" width="96" height="2" fill="#4DA3FF" />
+
+  <!-- Left Emblem Mark -->
+  <g transform="translate(52, 54)">
+    <rect x="0" y="0" width="192" height="192" rx="22" fill="#121821" stroke="#3B4D66" stroke-width="2" />
+    <path d="M 16 32 L 16 16 L 32 16" fill="none" stroke="#4DA3FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 176 32 L 176 16 L 160 16" fill="none" stroke="#4DA3FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 16 160 L 16 176 L 32 176" fill="none" stroke="#18B89A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 176 160 L 176 176 L 160 176" fill="none" stroke="#18B89A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+
+    <path d="M 96 28 L 152 52 L 152 102 C 152 138 127 160 96 170 C 65 160 40 138 40 102 L 40 52 Z" fill="#141C27" stroke="#18B89A" stroke-width="4" stroke-linejoin="round" />
+    <path d="M 96 38 L 142 58 L 142 100 C 142 130 121 148 96 158" fill="none" stroke="#4DA3FF" stroke-width="2.5" stroke-dasharray="7 5" stroke-linecap="round" />
+    <path d="M 54 98 L 72 98 L 84 68 L 99 125 L 111 86 L 121 98 L 138 98" fill="none" stroke="#18B89A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="138" cy="98" r="5" fill="#4DA3FF" />
+    <circle cx="54" cy="98" r="4.5" fill="#18B89A" />
+  </g>
+
+  <!-- Typography Wordmark -->
+  <text x="284" y="96" fill="#18B89A" font-family="'JetBrains Mono', Consolas, monospace" font-size="14" font-weight="600" letter-spacing="1.6">QNX OS 8.0 MICROKERNEL HIGH AVAILABILITY WORKBENCH</text>
+  <text x="282" y="158" fill="#E6EDF5" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="60" font-weight="600" letter-spacing="-1">QNX-HAM Studio</text>
+  <text x="284" y="198" fill="#9FB0C4" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="400">Declarative SPOF Auditing, C11 Codegen, /proc/ham Introspection &amp; Chaos Verification</text>
+
+  <!-- Crisp Telemetry Spec Pills -->
+  <g transform="translate(284, 222)" font-family="'JetBrains Mono', Consolas, monospace" font-size="12.5" font-weight="600">
+    <rect x="0" y="0" width="166" height="30" rx="5" fill="#121821" stroke="#18B89A" stroke-width="1.2" />
+    <text x="83" y="19.5" text-anchor="middle" fill="#18B89A">HAM + GUARDIAN</text>
+
+    <rect x="178" y="0" width="186" height="30" rx="5" fill="#121821" stroke="#4DA3FF" stroke-width="1.2" />
+    <text x="271" y="19.5" text-anchor="middle" fill="#4DA3FF">qnx_ha_client.h</text>
+
+    <rect x="376" y="0" width="194" height="30" rx="5" fill="#121821" stroke="#3B4D66" stroke-width="1.2" />
+    <text x="473" y="19.5" text-anchor="middle" fill="#E6EDF5">120 QEMU TRIALS</text>
+
+    <rect x="582" y="0" width="186" height="30" rx="5" fill="#121821" stroke="#3B4D66" stroke-width="1.2" />
+    <text x="675" y="19.5" text-anchor="middle" fill="#9FB0C4">x86_64 + aarch64</text>
+
+    <rect x="780" y="0" width="108" height="30" rx="5" fill="#121821" stroke="#E5A00D" stroke-width="1.2" />
+    <text x="834" y="19.5" text-anchor="middle" fill="#E5A00D">APACHE-2.0</text>
+  </g>
+</svg>

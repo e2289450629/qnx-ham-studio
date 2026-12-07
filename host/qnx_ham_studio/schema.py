@@ -10,10 +10,10 @@ import yaml
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 MAX_TOPOLOGY_BYTES = 131_072  # 128 KiB guard against YAML memory/DoS payloads
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")
-_POSIX_PATH_RE = re.compile(r"^/[A-Za-z0-9._/@+-]+(/[A-Za-z0-9._/@+-]+)*$")
-_SAFE_ARG_RE = re.compile(r"^[A-Za-z0-9._/@:=,+-]{1,128}$")
+_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+_IDENT_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_-]{0,63}\Z")
+_POSIX_PATH_RE = re.compile(r"\A/[A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*\Z")
+_SAFE_ARG_RE = re.compile(r"\A[A-Za-z0-9._/@:=,+-]{1,128}\Z")
 
 
 def _validate_posix_path(value: str, field_name: str) -> str:

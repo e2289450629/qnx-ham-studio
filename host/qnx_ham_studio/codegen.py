@@ -18,15 +18,26 @@ def _c_escape(text: str) -> str:
 
 
 def _primary_rms(spec: TopologySpec) -> list[EntityConfig]:
-    rms = [e for e in spec.entities if e.kind == "resource_manager"]
+    rms = [e for e in spec.entities if e.kind == "resource_manager" and e.self_attach]
     if rms:
         return rms
-    non_fb = [e for e in spec.entities if e.kind != "fallback"]
+    non_fb = [e for e in spec.entities if e.kind != "fallback" and e.self_attach]
     if non_fb:
         return non_fb
+    any_non_fb = [e for e in spec.entities if e.kind != "fallback"]
+    if any_non_fb:
+        return any_non_fb
     if spec.entities:
         return [spec.entities[0]]
     raise ValueError("Topology defines no entities.")
+
+
+def _self_attach_entities(spec: TopologySpec) -> list[EntityConfig]:
+    return [e for e in spec.entities if e.kind != "fallback" and e.self_attach]
+
+
+def _external_supervised_entities(spec: TopologySpec) -> list[EntityConfig]:
+    return [e for e in spec.entities if e.kind != "fallback" and not e.self_attach]
 
 
 def _fallback_entities(spec: TopologySpec) -> list[EntityConfig]:
@@ -114,7 +125,8 @@ def generate_resmgr_scaffold(spec: TopologySpec, entity: EntityConfig | None = N
     rm = entity or _primary_rms(spec)[0]
     fb = _resolve_fallback_for_rm(spec, rm)
     mount_path = rm.mount_path or f"/dev/aegis/{rm.id}"
-    fb_bin = fb.binary if fb else "/system/bin/aegis_fallback_ctl"
+    rm_restart_cmd = " ".join([rm.binary, *rm.args])
+    fb_cmd = " ".join([fb.binary, *fb.args]) if fb else "/system/bin/aegis_fallback_ctl"
     hb_enabled = 1 if rm.heartbeat.enabled else 0
     hb_interval = max(1000, rm.heartbeat.interval_ms)
     hb_low = max(1, rm.heartbeat.low_missed)
@@ -157,9 +169,9 @@ def generate_resmgr_scaffold(spec: TopologySpec, entity: EntityConfig | None = N
 #include "ham_generated_config.h"
 
 #define RM_ENTITY_NAME     "{_c_escape(rm.name)}"
-#define RM_BINARY_PATH     "{_c_escape(rm.binary)}"
+#define RM_RESTART_CMD     "{_c_escape(rm_restart_cmd)}"
 #define RM_MOUNT_PATH      "{_c_escape(mount_path)}"
-#define RM_FALLBACK_BINARY "{_c_escape(fb_bin)}"
+#define RM_FALLBACK_BINARY "{_c_escape(fb_cmd)}"
 #define RM_HB_ENABLED      {hb_enabled}
 #define RM_HB_INTERVAL_MS  {hb_interval}
 #define RM_HB_LOW_MISSED   {hb_low}
@@ -173,6 +185,24 @@ static volatile uint32_t g_seq = 0;
 static uint32_t g_generation = 1;
 static uint32_t g_window_starts = 1;
 static int g_ham_connected = 0;
+static ham_entity_t *g_ehdl = NULL;
+
+static void sleep_ms(int ms) {{
+    if (ms <= 0) {{
+        return;
+    }}
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000);
+    req.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&req, &req) == -1 && errno == EINTR && g_running) {{
+    }}
+}}
+
+static void free_action_hdl(ham_action_t *a) {{
+    if (a != NULL) {{
+        ham_action_handle_free(a);
+    }}
+}}
 
 static void handle_sig(int sig) {{
     (void)sig;
@@ -276,22 +306,24 @@ static int register_with_ham(void);
 static void *heartbeat_thread(void *arg) {{
     (void)arg;
     /* Register with HAM after main() enters dispatch_block() to avoid _IO_STAT waitfor deadlock */
-    usleep(50000);
-    if (register_with_ham() != 0) {{
-        return NULL;
-    }}
+    sleep_ms(50);
+    int reg_rc = register_with_ham();
     (void)procmgr_ability(
         0,
         PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
         PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
         PROCMGR_AID_EOL
     );
-    while (g_running) {{
-#if RM_HB_ENABLED
-        ham_heartbeat();
-#endif
-        usleep((useconds_t)((uint64_t)RM_HB_INTERVAL_MS * 800ULL));
+    if (reg_rc != 0) {{
+        return NULL;
     }}
+#if RM_HB_ENABLED
+    int period_ms = (int)(((uint64_t)RM_HB_INTERVAL_MS * 4ULL) / 5ULL);
+    while (g_running) {{
+        ham_heartbeat();
+        sleep_ms(period_ms > 50 ? period_ms : 50);
+    }}
+#endif
     return NULL;
 }}
 
@@ -301,50 +333,62 @@ static int register_with_ham(void) {{
         return -1;
     }}
     g_ham_connected = 1;
+#if RM_HB_ENABLED
     uint64_t hb_ns = (uint64_t)RM_HB_INTERVAL_MS * 1000000ULL;
     if (hb_ns < HAMHBEATMIN) {{
         hb_ns = HAMHBEATMIN;
     }}
+    int hpdl = RM_HB_LOW_MISSED;
+    int hpdh = RM_HB_HIGH_MISSED;
+#else
+    uint64_t hb_ns = 0ULL;
+    int hpdl = 0;
+    int hpdh = 0;
+#endif
     ham_entity_t *ehdl = NULL;
     for (int attempt = 0; attempt < 25; ++attempt) {{
         ehdl = ham_attach_self(
             RM_ENTITY_NAME,
             hb_ns,
-            RM_HB_LOW_MISSED,
-            RM_HB_HIGH_MISSED,
+            hpdl,
+            hpdh,
             0
         );
         if (ehdl != NULL || errno != EEXIST) {{
             break;
         }}
-        usleep(50000);
+        sleep_ms(50);
     }}
     if (ehdl == NULL) {{
         perror("ham_attach_self");
         return -1;
     }}
+    g_ehdl = ehdl;
 
     int escalate_next = ((int)g_window_starts > RM_MAX_RESTARTS);
     ham_condition_t *c_death = ham_condition(ehdl, CONDDEATH, "on_death", 0);
     if (c_death != NULL) {{
         if (escalate_next) {{
-            ham_action_log(c_death, "log_escalate", "Sliding-window restart budget exhausted; escalating", 1, 1, 0);
-            ham_action_execute(c_death, "exec_fallback", RM_FALLBACK_BINARY, 0);
-            ham_action_waitfor(c_death, "wait_fallback_mount", RM_MOUNT_PATH, 5000, 0);
+            free_action_hdl(ham_action_log(c_death, "log_escalate", "Sliding-window restart budget exhausted; escalating", 1, 1, 0));
+            free_action_hdl(ham_action_execute(c_death, "exec_fallback", RM_FALLBACK_BINARY, 0));
+            free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_mount", RM_MOUNT_PATH, 5000, 0));
         }} else {{
-            ham_action_t *act = ham_action_restart(c_death, "restart_primary", RM_BINARY_PATH, 0);
+            ham_action_t *act = ham_action_restart(c_death, "restart_primary", RM_RESTART_CMD, 0);
             if (act != NULL) {{
                 ham_action_fail_execute(act, "fail_exec_fallback", RM_FALLBACK_BINARY, 0);
+                ham_action_handle_free(act);
             }}
-            ham_action_waitfor(c_death, "wait_mount", RM_MOUNT_PATH, 5000, 0);
+            free_action_hdl(ham_action_waitfor(c_death, "wait_mount", RM_MOUNT_PATH, 5000, 0));
         }}
+        ham_condition_handle_free(c_death);
     }}
 
 #if RM_HB_ENABLED
     ham_condition_t *c_hb = ham_condition(ehdl, CONDHBEATMISSEDHIGH, "on_hb_missed_high", 0);
     if (c_hb != NULL) {{
-        ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH triggered; terminating frozen process", 1, 1, 0);
-        ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0);
+        free_action_hdl(ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH triggered; terminating frozen process", 1, 1, 0));
+        free_action_hdl(ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0));
+        ham_condition_handle_free(c_hb);
     }}
 #endif
     return 0;
@@ -398,23 +442,30 @@ int main(void) {{
     }}
 
     while (g_running) {{
-        ctp = dispatch_block(ctp);
-        if (ctp == NULL) {{
+        dispatch_context_t *next = dispatch_block(ctp);
+        if (next == NULL) {{
             if (errno == EINTR) {{
                 continue;
             }}
             break;
         }}
+        ctp = next;
         dispatch_handler(ctp);
     }}
 
     if (hb_started) {{
         pthread_join(hb_tid, NULL);
     }}
+    if (g_ehdl != NULL) {{
+        (void)ham_detach_self(g_ehdl, 0);
+        ham_entity_handle_free(g_ehdl);
+    }}
     if (g_ham_connected) {{
         ham_disconnect(0);
     }}
+    dispatch_context_free(ctp);
     resmgr_detach(dpp, id, 0);
+    dispatch_destroy(dpp);
     return EXIT_SUCCESS;
 }}
 """
@@ -537,16 +588,19 @@ int main(void) {{
         return EXIT_FAILURE;
     }}
     while (g_running) {{
-        ctp = dispatch_block(ctp);
-        if (ctp == NULL) {{
+        dispatch_context_t *next = dispatch_block(ctp);
+        if (next == NULL) {{
             if (errno == EINTR) {{
                 continue;
             }}
             break;
         }}
+        ctp = next;
         dispatch_handler(ctp);
     }}
+    dispatch_context_free(ctp);
     resmgr_detach(dpp, id, 0);
+    dispatch_destroy(dpp);
     return EXIT_SUCCESS;
 }}
 """
@@ -615,19 +669,46 @@ int main(void) {{
     qnx_ha_set_recovery_cb(&conn, on_ha_recovered, NULL);
 
     char buf[256];
+    int orig_fd = fd;
+    uint32_t ok_frames = 0;
     while (g_running) {{
         int recovered = 0;
+        /* Reset OCB read offset so healthy reads stream without triggering EOF reopen */
+        (void)lseek(conn.fd, 0, SEEK_SET);
         ssize_t n = qnx_ha_read(&conn, buf, sizeof(buf) - 1, &recovered);
         if (n > 0) {{
             buf[n] = '\\0';
+            ok_frames++;
             fprintf(stdout, "%s", buf);
             fflush(stdout);
+            char tmp_status[256];
+            snprintf(tmp_status, sizeof(tmp_status), "/tmp/{cname}_status.%d.tmp", (int)getpid());
+            FILE *sfp = fopen(tmp_status, "w");
+            if (sfp != NULL) {{
+                fprintf(
+                    sfp,
+                    "{{\\"client\\":\\"{cname}\\",\\"client_pid\\":%d,\\"orig_fd\\":%d,\\"cur_fd\\":%d,"
+                    "\\"fd_preserved\\":%s,\\"ok_frames\\":%u,\\"reopen_count\\":%u,\\"recovery_cb_count\\":%u}}\\n",
+                    (int)getpid(),
+                    orig_fd,
+                    conn.fd,
+                    (conn.fd == orig_fd) ? "true" : "false",
+                    (unsigned)ok_frames,
+                    (unsigned)conn.reopen_count,
+                    (unsigned)conn.recovery_cb_count
+                );
+                if (fclose(sfp) == 0) {{
+                    rename(tmp_status, "/tmp/{cname}_status.json");
+                }} else {{
+                    unlink(tmp_status);
+                }}
+            }}
         }} else {{
             perror("qnx_ha_read");
             qnx_ha_close(&conn);
             return EXIT_FAILURE;
         }}
-        usleep((useconds_t)((uint64_t)CLIENT_POLL_MS * 1000ULL));
+        qnx_ha_sleep_ms(CLIENT_POLL_MS);
     }}
     qnx_ha_close(&conn);
     return EXIT_SUCCESS;
@@ -635,18 +716,165 @@ int main(void) {{
 """
 
 
+def generate_external_supervisor_scaffold(spec: TopologySpec, ent: EntityConfig) -> str:
+    """Generate an external QNX 8.0 HAM supervisor (ham_attach/ham_entity + CONDABNORMALDEATH) for black-box binaries."""
+    fb = _resolve_fallback_for_rm(spec, ent)
+    fb_cmd = " ".join([fb.binary, *fb.args]) if fb else "/system/bin/aegis_fallback_ctl"
+    cmd_parts = [ent.binary, *ent.args]
+    target_cmd = " ".join(cmd_parts)
+    spawn_argv_items = ", ".join(f'"{_c_escape(tok)}"' for tok in cmd_parts) + ", NULL"
+    mount_path = ent.mount_path or ""
+    waitfor_death_block = (
+        f'        free_action_hdl(ham_action_waitfor(c_death, "wait_death_mount", SUP_MOUNT_PATH, 5000, 0));\n'
+        if mount_path
+        else ""
+    )
+    return f"""/*
+ * Auto-generated QNX OS 8.0 External Black-Box HAM Supervisor (self_attach: false)
+ * Topology: {_c_escape(spec.metadata.name)}
+ * Entity:   {_c_escape(ent.name)} -> {_c_escape(target_cmd)}
+ * Features: Supervises unmodified third-party QNX binaries via ham_attach() / ham_entity()
+ *           without requiring source changes, distinguishing CONDABNORMALDEATH (crash/dumper)
+ *           for crash telemetry while executing a single restart chain on CONDDEATH (avoiding
+ *           double-restart races) with ham_action_fail_execute() fallback failsafe.
+ * Build:    qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -o {ent.id}_supervisor {ent.id}_supervisor.c -lham
+ */
+#include <errno.h>
+#include <ha/ham.h>
+#include <limits.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "ham_generated_config.h"
+
+#define SUP_ENTITY_NAME     "{_c_escape(ent.name)}"
+#define SUP_TARGET_BINARY   "{_c_escape(ent.binary)}"
+#define SUP_TARGET_CMD      "{_c_escape(target_cmd)}"
+#define SUP_MOUNT_PATH      "{_c_escape(mount_path)}"
+#define SUP_FALLBACK_BINARY "{_c_escape(fb_cmd)}"
+
+extern char **environ;
+
+static void free_action_hdl(ham_action_t *a) {{
+    if (a != NULL) {{
+        ham_action_handle_free(a);
+    }}
+}}
+
+int main(int argc, char **argv) {{
+    pid_t target_pid = 0;
+    int spawned_here = 0;
+    int pre_register_only = 0;
+    int opt;
+    while ((opt = getopt(argc, argv, "P:E")) != -1) {{
+        if (opt == 'P') {{
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end != optarg && *end == '\\0' && v > 1 && v <= INT_MAX) {{
+                target_pid = (pid_t)v;
+            }} else {{
+                fprintf(stderr, "Invalid target PID: %s\\n", optarg);
+                return EXIT_FAILURE;
+            }}
+        }} else if (opt == 'E') {{
+            pre_register_only = 1;
+        }}
+    }}
+
+    if (ham_connect(0) == -1) {{
+        perror("ham_connect");
+        return EXIT_FAILURE;
+    }}
+
+    ham_entity_t *ehdl = NULL;
+    if (pre_register_only) {{
+        /* Pre-register a named external entity before the third-party binary starts */
+        ehdl = ham_entity(SUP_ENTITY_NAME, 0, HENTITYKEEPONDEATH);
+    }} else {{
+        if (target_pid <= 0) {{
+            /* Spawn the unmodified third-party binary with its declared args so HAM attaches to its live PID */
+            char *spawn_argv[] = {{ {spawn_argv_items} }};
+            int sp_rc = posix_spawn(&target_pid, SUP_TARGET_BINARY, NULL, NULL, spawn_argv, environ);
+            if (sp_rc != 0) {{
+                fprintf(stderr, "posix_spawn(%s) failed: %s\\n", SUP_TARGET_BINARY, strerror(sp_rc));
+                ham_disconnect(0);
+                return EXIT_FAILURE;
+            }}
+            spawned_here = 1;
+        }}
+        ehdl = ham_attach(SUP_ENTITY_NAME, 0, target_pid, SUP_TARGET_CMD, HENTITYKEEPONDEATH);
+    }}
+
+    if (ehdl == NULL) {{
+        perror("ham_attach / ham_entity");
+        if (spawned_here && target_pid > 1) {{
+            (void)kill(target_pid, SIGTERM);
+            (void)waitpid(target_pid, NULL, 0);
+        }}
+        ham_disconnect(0);
+        return EXIT_FAILURE;
+    }}
+
+    /* Log abnormal crashes (SIGSEGV/SIGABRT/dumper) separately without double-spawning */
+    ham_condition_t *c_abnorm = ham_condition(ehdl, CONDABNORMALDEATH, "on_abnormal_death", HREARMAFTERRESTART);
+    if (c_abnorm != NULL) {{
+        free_action_hdl(ham_action_log(c_abnorm, "log_abnormal", "CONDABNORMALDEATH detected on black-box binary", 1, 1, 0));
+        ham_condition_handle_free(c_abnorm);
+    }}
+
+    /* Single deterministic restart + fallback failsafe on CONDDEATH (prevents double-restart race) */
+    ham_condition_t *c_death = ham_condition(ehdl, CONDDEATH, "on_death", HREARMAFTERRESTART);
+    if (c_death != NULL) {{
+        free_action_hdl(ham_action_log(c_death, "log_death", "CONDDEATH detected on black-box binary; restarting", 1, 1, 0));
+        ham_action_t *act_d = ham_action_restart(c_death, "restart_blackbox", SUP_TARGET_CMD, HREARMAFTERRESTART);
+        if (act_d != NULL) {{
+            ham_action_fail_execute(act_d, "fail_exec_fallback", SUP_FALLBACK_BINARY, 0);
+            ham_action_handle_free(act_d);
+        }}
+{waitfor_death_block}        ham_condition_handle_free(c_death);
+    }}
+
+    ham_entity_handle_free(ehdl);
+    printf(
+        "{{\\"supervisor\\":\\"%s\\",\\"mode\\":\\"%s\\",\\"target_pid\\":%d,\\"conditions\\":[\\"CONDABNORMALDEATH\\",\\"CONDDEATH\\"]}}\\n",
+        SUP_ENTITY_NAME,
+        pre_register_only ? "ham_entity" : "ham_attach",
+        (int)target_pid
+    );
+    ham_disconnect(0);
+    return EXIT_SUCCESS;
+}}
+"""
+
+
 def generate_makefile(spec: TopologySpec) -> str:
-    rms = _primary_rms(spec)
+    self_rms = _self_attach_entities(spec)
+    ext_ents = _external_supervised_entities(spec)
     fbs = _fallback_entities(spec)
     clients = list(spec.clients)
     client_ids = [c.id for c in clients] if clients else ["aegis_ctrl_client"]
-    all_targets = [e.id for e in rms] + [f.id for f in fbs] + client_ids
+    all_targets = (
+        [e.id for e in self_rms]
+        + [f"{e.id}_supervisor" for e in ext_ents]
+        + [f.id for f in fbs]
+        + client_ids
+    )
 
     rules: list[str] = []
-    for rm in rms:
+    for rm in self_rms:
         rules.append(
             f"{rm.id}: {rm.id}.c ham_generated_config.h\n"
             f"\t$(QCC) $(CFLAGS) -o $@ {rm.id}.c $(LDFLAGS) -lham\n"
+        )
+    for ext in ext_ents:
+        sup = f"{ext.id}_supervisor"
+        rules.append(
+            f"{sup}: {sup}.c ham_generated_config.h\n"
+            f"\t$(QCC) $(CFLAGS) -o $@ {sup}.c $(LDFLAGS) -lham\n"
         )
     for fb in fbs:
         rules.append(
@@ -677,7 +905,8 @@ def generate_makefile(spec: TopologySpec) -> str:
 
 
 def generate_launch_script(spec: TopologySpec) -> str:
-    rms = _primary_rms(spec)
+    self_rms = _self_attach_entities(spec)
+    ext_ents = _external_supervised_entities(spec)
     ham_flags = "-" + ("v" * max(1, min(spec.ham.verbosity, 3)))
     guardian_note = (
         "Guardian mirroring enabled (default in QNX HAM)"
@@ -693,13 +922,18 @@ def generate_launch_script(spec: TopologySpec) -> str:
         "",
         f'echo "[qnx-ham] Starting High Availability Manager ({spec.ham.binary} {ham_flags})"',
         f"{ham_bin_q} {ham_flags} -f /tmp/ham.log >/dev/null 2>&1 &",
-        "sleep 1",
+        "waitfor /proc/ham 5",
         "",
     ]
-    for rm in rms:
+    for rm in self_rms:
         rm_cmd_q = " ".join(shlex.quote(tok) for tok in [rm.binary, *rm.args])
-        lines.append(f'echo "[qnx-ham] Launching Resource Manager: {rm.id} ({rm.mount_path})"')
+        mount_disp = rm.mount_path or "service"
+        lines.append(f'echo "[qnx-ham] Launching Self-Attaching Resource Manager: {rm.id} ({mount_disp})"')
         lines.append(f"{rm_cmd_q} &")
+    for ext in ext_ents:
+        sup_bin_q = shlex.quote(f"/system/bin/{ext.id}_supervisor")
+        lines.append(f'echo "[qnx-ham] Launching External HAM Supervisor (ham_attach): {ext.id}_supervisor -> {ext.binary}"')
+        lines.append(f"{sup_bin_q}")
     lines.append("sleep 1")
     lines.append("")
     for cli in spec.clients:
@@ -710,25 +944,34 @@ def generate_launch_script(spec: TopologySpec) -> str:
 
 
 def generate_all_scaffold_files(spec: TopologySpec) -> dict[str, str]:
-    """Generate the complete multi-entity C11 source bundle (RMs, Fallbacks, HA Clients, Header, Makefile)."""
-    rms = _primary_rms(spec)
+    """Generate the complete multi-entity C11 source bundle (RMs, External Supervisors, Fallbacks, HA Clients, Header, Makefile)."""
+    self_rms = _self_attach_entities(spec)
+    ext_ents = _external_supervised_entities(spec)
     fbs = _fallback_entities(spec)
 
     files: dict[str, str] = {
         "ham_generated_config.h": generate_config_header(spec),
         "qnx_ha_client.h": load_qnx_ha_client_header(),
     }
-    for rm in rms:
-        files[f"{rm.id}.c"] = generate_resmgr_scaffold(spec, rm)
+
+    def _add_file(fname: str, content: str) -> None:
+        if fname in files:
+            raise ValueError(f"Generated scaffold filename collision detected: {fname!r}")
+        files[fname] = content
+
+    for rm in self_rms:
+        _add_file(f"{rm.id}.c", generate_resmgr_scaffold(spec, rm))
+    for ext in ext_ents:
+        _add_file(f"{ext.id}_supervisor.c", generate_external_supervisor_scaffold(spec, ext))
     for fb in fbs:
-        files[f"{fb.id}.c"] = generate_fallback_scaffold(spec, fb)
+        _add_file(f"{fb.id}.c", generate_fallback_scaffold(spec, fb))
     if spec.clients:
         for cli in spec.clients:
-            files[f"{cli.id}.c"] = generate_client_scaffold(spec, cli)
+            _add_file(f"{cli.id}.c", generate_client_scaffold(spec, cli))
     else:
-        files["aegis_ctrl_client.c"] = generate_client_scaffold(spec, None)
-    files["Makefile"] = generate_makefile(spec)
-    files["launch_qnx_ham.sh"] = generate_launch_script(spec)
+        _add_file("aegis_ctrl_client.c", generate_client_scaffold(spec, None))
+    _add_file("Makefile", generate_makefile(spec))
+    _add_file("launch_qnx_ham.sh", generate_launch_script(spec))
     return files
 
 

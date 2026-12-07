@@ -7,9 +7,11 @@
  *   - CLOCK_MONOTONIC sliding-window restart budget (-m max_restarts -w window_sec)
  *   - Stateful DCMD_AEGIS_SET_CONFIG + zero-trust DCMD_AEGIS_SUBSCRIBE_PULSE
  *   - ham_connect(), ham_attach_self(), ham_heartbeat(), ham_condition(),
+ *     ham_condition_state(), ham_condition_raise(),
  *     ham_action_restart(), ham_action_execute(), ham_action_waitfor(),
  *     ham_action_notify_signal(), ham_action_notify_pulse(),
- *     ham_action_fail_execute(), ham_action_log(), ham_entity_condition_state()
+ *     ham_action_fail_execute(), ham_action_log(),
+ *     ham_entity_condition_state(), ham_entity_condition_raise()
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
@@ -20,6 +22,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,15 +38,33 @@
 
 static volatile sig_atomic_t g_running = 1;
 static volatile sig_atomic_t g_freeze_hb = 0;
-static volatile uint32_t g_seq = 0;
-static volatile uint32_t g_hb_count = 0;
-static volatile uint32_t g_config_gain = AEGIS_DEFAULT_CONFIG_GAIN;
+static _Atomic uint32_t g_seq = 0;
+static _Atomic uint32_t g_hb_count = 0;
+static _Atomic uint32_t g_config_gain = AEGIS_DEFAULT_CONFIG_GAIN;
 static uint32_t g_generation = 1;
 static uint32_t g_window_starts = 1;
 static int g_ham_connected = 0;
 static ham_entity_t *g_ehdl = NULL;
 static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_ham_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void sleep_ms(int ms) {
+    if (ms <= 0) {
+        return;
+    }
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000);
+    req.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&req, &req) == -1 && errno == EINTR && g_running) {
+        /* resume remaining sleep */
+    }
+}
+
+static void free_action_hdl(ham_action_t *act) {
+    if (act != NULL) {
+        ham_action_handle_free(act);
+    }
+}
 
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
 static char g_entity_name[128] = AEGIS_ENTITY_PRIMARY;
@@ -147,7 +168,7 @@ static void update_sliding_window_generation(void) {
     int64_t now_s = (int64_t)now_ts.tv_sec;
 
     uint32_t total_gen = 0;
-    int64_t kept[64];
+    int64_t kept[128];
     int kept_n = 0;
 
     FILE *fp = fopen(AEGIS_STATE_FILE, "r");
@@ -157,7 +178,7 @@ static void update_sliding_window_generation(void) {
             total_gen = (uint32_t)g;
         }
         long long ts_val = 0;
-        while (kept_n < 63 && fscanf(fp, "%lld", &ts_val) == 1) {
+        while (kept_n < 127 && fscanf(fp, "%lld", &ts_val) == 1) {
             if (ts_val <= now_s && (now_s - (int64_t)ts_val) <= (int64_t)g_window_sec) {
                 kept[kept_n++] = (int64_t)ts_val;
             }
@@ -298,10 +319,14 @@ static void attach_pulse_actions_locked(void) {
             ham_action_remove(old_p2, 0);
             ham_action_handle_free(old_p2);
         }
+        ham_action_t *new_p = NULL;
         if (escalate_next) {
-            ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
+            new_p = ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
         } else {
-            ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
+            new_p = ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
+        }
+        if (new_p != NULL) {
+            ham_action_handle_free(new_p);
         }
         ham_condition_handle_free(c_death);
     }
@@ -312,8 +337,37 @@ static void attach_pulse_actions_locked(void) {
             ham_action_remove(old_hb, 0);
             ham_action_handle_free(old_hb);
         }
-        ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
+        ham_action_t *new_hb = ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
+        if (new_hb != NULL) {
+            ham_action_handle_free(new_hb);
+        }
         ham_condition_handle_free(c_hb);
+    }
+    ham_condition_t *c_state = ham_condition_handle(0, g_entity_name, "on_state_degraded", 0);
+    if (c_state != NULL) {
+        ham_action_t *old_st = ham_action_handle(0, g_entity_name, "on_state_degraded", "pulse_state_degraded", 0);
+        if (old_st != NULL) {
+            ham_action_remove(old_st, 0);
+            ham_action_handle_free(old_st);
+        }
+        ham_action_t *new_st = ham_action_notify_pulse(c_state, "pulse_state_degraded", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_STATE_DEGRADED, (int)g_generation, 0);
+        if (new_st != NULL) {
+            ham_action_handle_free(new_st);
+        }
+        ham_condition_handle_free(c_state);
+    }
+    ham_condition_t *c_raise = ham_condition_handle(0, g_entity_name, "on_fault_raised", 0);
+    if (c_raise != NULL) {
+        ham_action_t *old_rs = ham_action_handle(0, g_entity_name, "on_fault_raised", "pulse_fault_raised", 0);
+        if (old_rs != NULL) {
+            ham_action_remove(old_rs, 0);
+            ham_action_handle_free(old_rs);
+        }
+        ham_action_t *new_rs = ham_action_notify_pulse(c_raise, "pulse_fault_raised", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_FAULT_RAISED, (int)AEGIS_RAISE_SEV_WARN, 0);
+        if (new_rs != NULL) {
+            ham_action_handle_free(new_rs);
+        }
+        ham_condition_handle_free(c_raise);
     }
 }
 
@@ -327,22 +381,28 @@ static void *heartbeat_worker(void *arg) {
      * This prevents a circular wait when HAM's ham_action_waitfor("/dev/aegis/telemetry")
      * sends _IO_STAT to our Resource Manager before tearing down the previous entity.
      */
-    usleep(50000);
-    if (g_enable_ham && register_ham_policies() != 0) {
+    sleep_ms(50);
+    int reg_rc = 0;
+    if (g_enable_ham) {
+        reg_rc = register_ham_policies();
+    }
+    /* Always drop unneeded abilities even if HAM registration fails */
+    drop_unneeded_abilities();
+    if (reg_rc != 0) {
         return NULL;
     }
-    drop_unneeded_abilities();
     while (g_running) {
         if (!g_freeze_hb && g_enable_ham) {
             pthread_mutex_lock(&g_ham_mu);
             int hrc = ham_heartbeat();
             pthread_mutex_unlock(&g_ham_mu);
             if (hrc == 0) {
-                g_hb_count++;
+                atomic_fetch_add(&g_hb_count, 1U);
             }
         }
-        /* Send heartbeat slightly ahead of HAMHBEATMIN period to avoid edge jitter */
-        usleep((useconds_t)((uint64_t)g_hb_interval_ms * 800ULL));
+        /* Send heartbeat ahead of HAMHBEATMIN period using nanosleep() (safe for >= 1000 ms) */
+        int sleep_period_ms = (int)(((uint64_t)g_hb_interval_ms * 4ULL) / 5ULL);
+        sleep_ms(sleep_period_ms > 50 ? sleep_period_ms : 50);
     }
     return NULL;
 }
@@ -350,13 +410,13 @@ static void *heartbeat_worker(void *arg) {
 static void fill_frame(aegis_telemetry_frame_t *frame) {
     memset(frame, 0, sizeof(*frame));
     frame->magic = AEGIS_FRAME_MAGIC;
-    frame->seq = ++g_seq;
+    frame->seq = atomic_fetch_add(&g_seq, 1U) + 1U;
     frame->server_pid = (int32_t)getpid();
     frame->generation = g_generation;
     frame->mode = AEGIS_MODE_PRIMARY;
     frame->sensor_milli = 24000 + (int32_t)((frame->seq % 100U) * 10U);
-    frame->hb_count = g_hb_count;
-    frame->config_gain = g_config_gain;
+    frame->hb_count = atomic_load(&g_hb_count);
+    frame->config_gain = atomic_load(&g_config_gain);
 }
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
@@ -367,6 +427,11 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     }
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
+    }
+    if (iocb->offset > 0) {
+        iocb->offset = 0;
+        _IO_SET_READ_NBYTES(ctp, 0);
+        return _RESMGR_NPARTS(0);
     }
     aegis_telemetry_frame_t frame;
     fill_frame(&frame);
@@ -389,17 +454,10 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if (len >= (int)sizeof(text)) {
         len = (int)sizeof(text) - 1;
     }
-    if (iocb->offset >= len) {
-        iocb->offset = 0;
-        _IO_SET_READ_NBYTES(ctp, 0);
-        return _RESMGR_NPARTS(0);
-    }
-    off_t prev_offset = iocb->offset;
-    size_t avail = (size_t)(len - prev_offset);
-    size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
-    iocb->offset += (off_t)nbytes;
+    size_t nbytes = msg->i.nbytes < (size_t)len ? (size_t)msg->i.nbytes : (size_t)len;
+    iocb->offset = (off_t)nbytes;
     /* Reply directly while stack buffer 'text' is still live (prevents dangling stack iov) */
-    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev_offset, nbytes) == -1) {
+    if (MsgReply(ctp->rcvid, (long)nbytes, text, nbytes) == -1) {
         return errno;
     }
     return _RESMGR_NOREPLY;
@@ -407,7 +465,7 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
 
 static void *segv_trigger_thread(void *arg) {
     (void)arg;
-    usleep(30000);
+    sleep_ms(30);
     raise(SIGSEGV);
     return NULL;
 }
@@ -432,16 +490,19 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + sizeof(*out));
         }
         case DCMD_AEGIS_SET_CONFIG: {
-            if (msg->i.nbytes < sizeof(uint32_t)) {
+            if (!caller_is_privileged(ctp)) {
+                return EPERM;
+            }
+            if (msg->i.nbytes < sizeof(uint32_t) || (size_t)ctp->size < sizeof(msg->i) + sizeof(uint32_t)) {
                 return EINVAL;
             }
             uint32_t *gain_in = (uint32_t *)_DEVCTL_DATA(msg->i);
             if (*gain_in < 1U || *gain_in > 10000U) {
                 return EINVAL;
             }
-            g_config_gain = *gain_in;
+            atomic_store(&g_config_gain, *gain_in);
             char detail[64];
-            snprintf(detail, sizeof(detail), "config_gain=%u", (unsigned)g_config_gain);
+            snprintf(detail, sizeof(detail), "config_gain=%u", (unsigned)*gain_in);
             append_event("config_synced", detail);
             memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
@@ -449,7 +510,10 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
         }
         case DCMD_AEGIS_SUBSCRIBE_PULSE: {
-            if (msg->i.nbytes < sizeof(aegis_pulse_sub_t)) {
+            if (!caller_is_privileged(ctp)) {
+                return EPERM;
+            }
+            if (msg->i.nbytes < sizeof(aegis_pulse_sub_t) || (size_t)ctp->size < sizeof(msg->i) + sizeof(aegis_pulse_sub_t)) {
                 return EINVAL;
             }
             aegis_pulse_sub_t *sub = (aegis_pulse_sub_t *)_DEVCTL_DATA(msg->i);
@@ -517,6 +581,40 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             }
             memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
+            msg->o.nbytes = 0;
+            return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
+        }
+        case DCMD_AEGIS_RAISE_FAULT: {
+            if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
+                return EPERM;
+            }
+            int rc_state = -1;
+            int rc_raise = -1;
+            pthread_mutex_lock(&g_ham_mu);
+            if (g_enable_ham && g_ehdl != NULL) {
+                /* Trigger CONDSTATE (HEALTHY -> DEGRADED) and CONDRAISE (sensor drift) in HAM */
+                rc_state = ham_entity_condition_state(g_ehdl, AEGIS_HSTATE_DEGRADED, 0);
+                rc_raise = ham_entity_condition_raise(
+                    g_ehdl,
+                    AEGIS_RAISE_TYPE_DRIFT,
+                    AEGIS_RAISE_CLASS_SENSOR,
+                    AEGIS_RAISE_SEV_WARN,
+                    0
+                );
+                /* Return entity state to prior state so subsequent faults can re-trigger */
+                int escalate_next = ((int)g_window_starts > g_max_restarts);
+                (void)ham_entity_condition_state(
+                    g_ehdl,
+                    escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY,
+                    0
+                );
+            }
+            pthread_mutex_unlock(&g_ham_mu);
+            char detail[96];
+            snprintf(detail, sizeof(detail), "state_rc=%d raise_rc=%d", rc_state, rc_raise);
+            append_event("ham_fault_raised", detail);
+            memset(&msg->o, 0, sizeof(msg->o));
+            msg->o.ret_val = (rc_state == 0 && rc_raise == 0) ? 0 : EIO;
             msg->o.nbytes = 0;
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
         }
@@ -589,42 +687,86 @@ static int arm_ham_conditions_locked(void) {
         ham_condition_remove(old_hb, 0);
         ham_condition_handle_free(old_hb);
     }
+    ham_condition_t *old_state = ham_condition_handle(0, g_entity_name, "on_state_degraded", 0);
+    if (old_state != NULL) {
+        ham_condition_remove(old_state, 0);
+        ham_condition_handle_free(old_state);
+    }
+    ham_condition_t *old_raise = ham_condition_handle(0, g_entity_name, "on_fault_raised", 0);
+    if (old_raise != NULL) {
+        ham_condition_remove(old_raise, 0);
+        ham_condition_handle_free(old_raise);
+    }
 
     ham_condition_t *c_death = ham_condition(g_ehdl, CONDDEATH, "on_death", 0);
     ham_condition_t *c_hb = ham_condition(g_ehdl, CONDHBEATMISSEDHIGH, "on_hb_missed_high", 0);
+    ham_condition_t *c_state = ham_condition_state(
+        g_ehdl,
+        "on_state_degraded",
+        AEGIS_HSTATE_HEALTHY,
+        AEGIS_HSTATE_DEGRADED,
+        0
+    );
+    ham_condition_t *c_raise = ham_condition_raise(
+        g_ehdl,
+        "on_fault_raised",
+        AEGIS_RAISE_TYPE_DRIFT,
+        AEGIS_RAISE_CLASS_SENSOR,
+        AEGIS_RAISE_SEV_WARN,
+        0
+    );
 
     if (c_death != NULL) {
         if (escalate_next) {
-            ham_action_log(c_death, "log_escalate", "Restart budget exhausted; escalating to safe fallback", 1, 1, 0);
-            ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0);
-            ham_action_waitfor(c_death, "wait_fallback_dev", g_mount_path, 5000, 0);
+            free_action_hdl(ham_action_log(c_death, "log_escalate", "Restart budget exhausted; escalating to safe fallback", 1, 1, 0));
+            free_action_hdl(ham_action_execute(c_death, "exec_fallback", fallback_cmd, 0));
+            free_action_hdl(ham_action_waitfor(c_death, "wait_fallback_dev", g_mount_path, 5000, 0));
             if (g_notify_pid > 0 && g_notify_chid >= 0) {
-                ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0);
+                free_action_hdl(ham_action_notify_pulse(c_death, "pulse_escalated", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_ESCALATED, (int)g_generation, 0));
             }
         } else {
-            ham_action_log(c_death, "log_restart", "CONDDEATH detected; restarting primary Resource Manager", 1, 1, 0);
+            free_action_hdl(ham_action_log(c_death, "log_restart", "CONDDEATH detected; restarting primary Resource Manager", 1, 1, 0));
             ham_action_t *act = ham_action_restart(c_death, "restart_primary", restart_cmd, 0);
             if (act != NULL) {
                 ham_action_fail_execute(act, "fail_exec_fallback", fallback_cmd, 0);
+                ham_action_handle_free(act);
             } else {
                 char errbuf[128];
                 snprintf(errbuf, sizeof(errbuf), "ham_action_restart failed errno=%d (%s)", errno, strerror(errno));
                 append_event("ham_action_restart_failed", errbuf);
             }
-            ham_action_waitfor(c_death, "wait_primary_dev", g_mount_path, 5000, 0);
+            free_action_hdl(ham_action_waitfor(c_death, "wait_primary_dev", g_mount_path, 5000, 0));
             if (g_notify_pid > 0 && g_notify_chid >= 0) {
-                ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0);
+                free_action_hdl(ham_action_notify_pulse(c_death, "pulse_restarted", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_RM_DEATH, (int)g_generation, 0));
             }
         }
+        ham_condition_handle_free(c_death);
     }
 
     if (c_hb != NULL) {
-        ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL", 1, 1, 0);
+        free_action_hdl(ham_action_log(c_hb, "log_hb_miss", "CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL", 1, 1, 0));
         /* A deadlocked process is still alive: HAM sends SIGKILL so CONDDEATH triggers clean restart/escalation */
-        ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0);
+        free_action_hdl(ham_action_notify_signal(c_hb, "kill_frozen_rm", 0, getpid(), SIGKILL, 0, 0, 0));
         if (g_notify_pid > 0 && g_notify_chid >= 0) {
-            ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0);
+            free_action_hdl(ham_action_notify_pulse(c_hb, "pulse_hb_miss", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_HB_MISSED, (int)g_generation, 0));
         }
+        ham_condition_handle_free(c_hb);
+    }
+
+    if (c_state != NULL) {
+        free_action_hdl(ham_action_log(c_state, "log_state_degraded", "CONDSTATE HEALTHY->DEGRADED transition reported to HAM", 1, 1, 0));
+        if (g_notify_pid > 0 && g_notify_chid >= 0) {
+            free_action_hdl(ham_action_notify_pulse(c_state, "pulse_state_degraded", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_STATE_DEGRADED, (int)g_generation, 0));
+        }
+        ham_condition_handle_free(c_state);
+    }
+
+    if (c_raise != NULL) {
+        free_action_hdl(ham_action_log(c_raise, "log_fault_raised", "CONDRAISE internal sensor drift fault reported to HAM", 1, 1, 0));
+        if (g_notify_pid > 0 && g_notify_chid >= 0) {
+            free_action_hdl(ham_action_notify_pulse(c_raise, "pulse_fault_raised", 0, g_notify_pid, g_notify_chid, AEGIS_PULSE_FAULT_RAISED, (int)AEGIS_RAISE_SEV_WARN, 0));
+        }
+        ham_condition_handle_free(c_raise);
     }
 
     ham_entity_condition_state(g_ehdl, escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY, 0);
@@ -662,7 +804,7 @@ static int register_ham_policies(void) {
         }
         /* Wait for HAM to finish tearing down the previous generation's entity entry */
         pthread_mutex_unlock(&g_ham_mu);
-        usleep(50000);
+        sleep_ms(50);
         pthread_mutex_lock(&g_ham_mu);
     }
     if (ehdl == NULL) {
@@ -813,22 +955,34 @@ int main(int argc, char **argv) {
     }
 
     while (g_running) {
-        ctp = dispatch_block(ctp);
-        if (ctp == NULL) {
+        dispatch_context_t *next = dispatch_block(ctp);
+        if (next == NULL) {
             if (errno == EINTR) {
                 continue;
             }
             break;
         }
+        ctp = next;
         dispatch_handler(ctp);
     }
 
     if (hb_started) {
         pthread_join(hb_tid, NULL);
     }
+    pthread_mutex_lock(&g_ham_mu);
+    if (g_ehdl != NULL) {
+        /* Detach cleanly on intentional SIGTERM so HAM does not treat graceful stop as CONDDEATH */
+        (void)ham_detach_self(g_ehdl, 0);
+        ham_entity_handle_free(g_ehdl);
+        g_ehdl = NULL;
+    }
     if (g_ham_connected) {
         ham_disconnect(0);
+        g_ham_connected = 0;
     }
+    pthread_mutex_unlock(&g_ham_mu);
+    dispatch_context_free(ctp);
     resmgr_detach(dpp, resmgr_id, 0);
+    dispatch_destroy(dpp);
     return EXIT_SUCCESS;
 }

@@ -1,16 +1,20 @@
 /*
  * QNX-HAM Studio — Standalone Unit Test Suite for qnx_ha_client.h
  *
- * Verifies:
+ * Verifies (on both QNX OS 8.0 and strict POSIX/Linux -std=c11 CI hosts):
  *   1. Recoverable vs non-recoverable errno classification
- *   2. Argument validation (relative paths, NULL pointers)
+ *   2. Argument validation (relative paths, NULL pointers, zero-byte read/write)
  *   3. FD-preserving dup2() reopen (orig_fd == cur_fd, zero drift)
- *   4. ha_attach()-style post-recovery callback execution
- *   5. Thread-safe concurrent qnx_ha_reopen() and qnx_ha_read()
+ *   4. ha_attach()-style post-recovery callback execution AND non-zero failure rejection
+ *   5. qnx_ha_write() recovery path
+ *   6. Thread-safe concurrent qnx_ha_reopen() (TSan-clean via qnx_ha_get_fd())
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
-#include <assert.h>
+#if !defined(__QNX__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -21,13 +25,26 @@
 
 #include "qnx_ha_client.h"
 
+#define TEST_CHECK(cond)                                                                   \
+    do {                                                                                   \
+        if (!(cond)) {                                                                     \
+            fprintf(stderr, "TEST_CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #cond);\
+            return EXIT_FAILURE;                                                           \
+        }                                                                                  \
+    } while (0)
+
 static int g_cb_hits = 0;
 static int g_cb_last_fd = -1;
+static int g_cb_force_fail = 0;
 
 static int test_recovery_cb(int fd, void *ctx) {
     int *expected_fd = (int *)ctx;
     g_cb_hits++;
     g_cb_last_fd = fd;
+    if (g_cb_force_fail) {
+        errno = EACCES;
+        return -1;
+    }
     if (expected_fd != NULL && fd != *expected_fd) {
         return -1;
     }
@@ -43,7 +60,7 @@ typedef struct worker_arg {
 static void *concurrent_reopen_worker(void *arg) {
     worker_arg_t *w = (worker_arg_t *)arg;
     for (int i = 0; i < 10; ++i) {
-        if (qnx_ha_reopen(w->conn) < 0 || w->conn->fd != w->orig_fd) {
+        if (qnx_ha_reopen(w->conn) < 0 || qnx_ha_get_fd(w->conn) != w->orig_fd) {
             w->ok = 0;
             return NULL;
         }
@@ -54,64 +71,85 @@ static void *concurrent_reopen_worker(void *arg) {
 
 int main(void) {
     /* 1. Errno classification */
-    assert(qnx_ha_is_recoverable_errno(EBADF) == 1);
-    assert(qnx_ha_is_recoverable_errno(ESRCH) == 1);
-    assert(qnx_ha_is_recoverable_errno(ESTALE) == 1);
-    assert(qnx_ha_is_recoverable_errno(EINVAL) == 0);
-    assert(qnx_ha_is_recoverable_errno(EPERM) == 0);
-    assert(qnx_ha_is_recoverable_errno(ENOTTY) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(EBADF) == 1);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(ESRCH) == 1);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(ESTALE) == 1);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(EINVAL) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(EPERM) == 0);
+    TEST_CHECK(qnx_ha_is_recoverable_errno(ENOTTY) == 0);
 
     /* 2. Input validation */
     qnx_ha_conn_t bad;
-    assert(qnx_ha_open(&bad, "relative/path", O_RDONLY, 1, 2, 10) == -1);
-    assert(errno == EINVAL);
+    int bad_rc = qnx_ha_open(&bad, "relative/path", O_RDONLY, 1, 2, 10);
+    TEST_CHECK(bad_rc == -1 && errno == EINVAL);
 
-    /* 3. Create temp file and verify FD-preserving dup2 + recovery callback */
-    const char *tmp_file = "/tmp/qnx_ha_unit_test.dat";
-    int wfd = open(tmp_file, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    assert(wfd >= 0);
-    assert(write(wfd, "QNX8-HA-OK\n", 11) == 11);
+    /* 3. Create unique temp file via mkstemp() and verify FD-preserving dup2 + recovery callback */
+    char tmp_file[] = "/tmp/qnx_ha_unit_XXXXXX";
+    int wfd = mkstemp(tmp_file);
+    TEST_CHECK(wfd >= 0);
+    ssize_t wn = write(wfd, "QNX8-HA-OK\n", 11);
+    TEST_CHECK(wn == 11);
     close(wfd);
 
     qnx_ha_conn_t conn;
-    int orig_fd = qnx_ha_open(&conn, tmp_file, O_RDONLY, 1, 5, 10);
-    assert(orig_fd >= 0);
-    assert(qnx_ha_set_recovery_cb(&conn, test_recovery_cb, &orig_fd) == 0);
+    int orig_fd = qnx_ha_open(&conn, tmp_file, O_RDONLY, 1, 3, 10);
+    TEST_CHECK(orig_fd >= 0);
+    int cb_set_rc = qnx_ha_set_recovery_cb(&conn, test_recovery_cb, &orig_fd);
+    TEST_CHECK(cb_set_rc == 0);
+
+    /* Zero-byte read returns 0 without triggering bogus EPIPE reopen */
+    char buf[32];
+    int rec = 0;
+    TEST_CHECK(qnx_ha_read(&conn, buf, 0, &rec) == 0 && rec == 0);
+    TEST_CHECK(qnx_ha_read(&conn, NULL, 4, &rec) == -1 && errno == EINVAL);
 
     /* Read first time */
-    char buf[32];
     memset(buf, 0, sizeof(buf));
-    int rec = 0;
     ssize_t n = qnx_ha_read(&conn, buf, sizeof(buf) - 1, &rec);
-    assert(n == 11);
-    assert(strcmp(buf, "QNX8-HA-OK\n") == 0);
-    assert(rec == 0);
+    TEST_CHECK(n == 11);
+    TEST_CHECK(strcmp(buf, "QNX8-HA-OK\n") == 0);
+    TEST_CHECK(rec == 0);
 
     /* Next read hits EOF (0) -> triggers qnx_ha_reopen_locked() + dup2 + recovery_cb + retry! */
     memset(buf, 0, sizeof(buf));
     n = qnx_ha_read(&conn, buf, sizeof(buf) - 1, &rec);
-    assert(n == 11);
-    assert(strcmp(buf, "QNX8-HA-OK\n") == 0);
-    assert(rec >= 1);
-    assert(conn.fd == orig_fd);
-    assert(conn.reopen_count == 1U);
-    assert(conn.recovery_cb_count == 1U);
-    assert(g_cb_hits == 1 && g_cb_last_fd == orig_fd);
+    TEST_CHECK(n == 11);
+    TEST_CHECK(strcmp(buf, "QNX8-HA-OK\n") == 0);
+    TEST_CHECK(rec >= 1);
+    TEST_CHECK(qnx_ha_get_fd(&conn) == orig_fd);
+    TEST_CHECK(conn.reopen_count == 1U);
+    TEST_CHECK(conn.recovery_cb_count == 1U);
+    TEST_CHECK(g_cb_hits == 1 && g_cb_last_fd == orig_fd);
 
-    /* 4. Thread-safe concurrent reopens keep FD slot invariant */
+    /* 4. Failing recovery callback must NOT report reopen success */
+    g_cb_force_fail = 1;
+    int fail_reopen_rc = qnx_ha_reopen(&conn);
+    TEST_CHECK(fail_reopen_rc == -1 && errno == EACCES);
+    TEST_CHECK(conn.recovery_cb_count == 1U);
+    g_cb_force_fail = 0;
+
+    /* 5. Thread-safe concurrent reopens keep FD slot invariant */
     pthread_t t1, t2;
     worker_arg_t a1 = {&conn, orig_fd, 0};
     worker_arg_t a2 = {&conn, orig_fd, 0};
-    assert(pthread_create(&t1, NULL, concurrent_reopen_worker, &a1) == 0);
-    assert(pthread_create(&t2, NULL, concurrent_reopen_worker, &a2) == 0);
+    TEST_CHECK(pthread_create(&t1, NULL, concurrent_reopen_worker, &a1) == 0);
+    TEST_CHECK(pthread_create(&t2, NULL, concurrent_reopen_worker, &a2) == 0);
     pthread_join(t1, NULL);
     pthread_join(t2, NULL);
-    assert(a1.ok == 1 && a2.ok == 1);
-    assert(conn.fd == orig_fd);
-    assert(conn.reopen_count == 21U);
-    assert(conn.recovery_cb_count == 21U);
+    TEST_CHECK(a1.ok == 1 && a2.ok == 1);
+    TEST_CHECK(qnx_ha_get_fd(&conn) == orig_fd);
+    TEST_CHECK(conn.recovery_cb_count == 21U);
 
     qnx_ha_close(&conn);
+
+    /* 6. Verify qnx_ha_write() path */
+    qnx_ha_conn_t wconn;
+    int w_orig = qnx_ha_open(&wconn, tmp_file, O_WRONLY | O_APPEND, 1, 2, 10);
+    TEST_CHECK(w_orig >= 0);
+    ssize_t wr = qnx_ha_write(&wconn, "WR-OK\n", 6, &rec);
+    TEST_CHECK(wr == 6 && qnx_ha_get_fd(&wconn) == w_orig);
+    qnx_ha_close(&wconn);
+
     unlink(tmp_file);
     printf("{\"test\":\"test_qnx_ha_client\",\"passed\":true,\"reopens\":%u,\"recovery_cbs\":%u,\"orig_fd\":%d}\n",
            (unsigned)conn.reopen_count,

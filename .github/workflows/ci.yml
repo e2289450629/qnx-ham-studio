@@ -16,6 +16,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Build and run standalone C11 unit tests for qnx_ha_client.h (host GCC + TSan)
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -O2 -pthread -Itarget/include target/tests/test_qnx_ha_client.c -o /tmp/test_qnx_ha_client
+          /tmp/test_qnx_ha_client
+          gcc -std=c11 -Wall -Wextra -Werror -O1 -g -pthread -fsanitize=thread -Itarget/include target/tests/test_qnx_ha_client.c -o /tmp/test_qnx_ha_client_tsan
+          /tmp/test_qnx_ha_client_tsan
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -24,20 +31,31 @@ jobs:
       - name: Install qnx-ham-studio host package
         run: pip install -e "./host[dev]"
 
-      - name: Run pytest suite (functional, security, MCP, A2A, GEO/SEO)
+      - name: Run pytest suite (functional, security, MCP, A2A, SARIF, image checker)
         run: pytest host/tests -v
 
-      - name: Audit gold topologies (must pass with exit 0)
+      - name: Audit gold topologies with JUnit & SARIF 2.1.0 outputs (must pass with exit 0)
         run: |
-          qnx-ham audit topologies/telemetry-ha.yaml --strict --junit telemetry-audit.xml
-          qnx-ham audit topologies/medical-infusion-ha.yaml --strict --junit medical-audit.xml
-          qnx-ham audit topologies/adas-multi-rm-ha.yaml --strict --junit adas-audit.xml
+          qnx-ham audit topologies/telemetry-ha.yaml --strict --junit /tmp/telemetry-audit.xml --sarif /tmp/telemetry-audit.sarif
+          qnx-ham audit topologies/medical-infusion-ha.yaml --strict --junit /tmp/medical-audit.xml
+          qnx-ham audit topologies/adas-multi-rm-ha.yaml --strict --junit /tmp/adas-audit.xml
+          qnx-ham audit topologies/blackbox-external-ha.yaml --strict --junit /tmp/blackbox-audit.xml
 
-      - name: Scan real QNX 8.0 C target suite and flawed C example
+      - name: Scan real QNX 8.0 C target suite and flawed C example (QNXC001-QNXC012 + SARIF/JUnit)
         run: |
-          qnx-ham scan target/src --strict
+          qnx-ham scan target/src --strict --sarif /tmp/target-scan.sarif --junit /tmp/target-scan.xml
+          qnx-ham scan target/include --strict
           set +e
-          qnx-ham scan examples/flawed_lidar_driver.c
+          qnx-ham scan examples/flawed_lidar_driver.c --sarif /tmp/flawed-scan.sarif --junit /tmp/flawed-scan.xml
+          RC=$?
+          set -e
+          test "$RC" -eq 1
+
+      - name: Check QNX 8.0 mkqnximage / IFS snippets (valid passes, flawed fails CI gate)
+        run: |
+          qnx-ham check-image examples/valid_system_files.custom --strict --sarif /tmp/image-valid.sarif --junit /tmp/image-valid.xml
+          set +e
+          qnx-ham check-image examples/flawed_system_files.custom --sarif /tmp/image-flawed.sarif
           RC=$?
           set -e
           test "$RC" -eq 1
@@ -45,19 +63,21 @@ jobs:
       - name: Verify flawed topology fails CI gate and auto-repairs cleanly
         run: |
           set +e
-          qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/repaired.yaml
+          qnx-ham audit topologies/degraded-spof-bad.yaml --diff --write-repaired /tmp/repaired.yaml --sarif /tmp/degraded.sarif
           RC=$?
           set -e
           test "$RC" -eq 1
           qnx-ham audit /tmp/repaired.yaml --strict
 
-      - name: Verify hardened multi-entity C11 scaffold generation
+      - name: Verify hardened multi-entity and black-box C11 scaffold generation
         run: |
           qnx-ham generate topologies/telemetry-ha.yaml --out /tmp/generated-qnx-c11
           qnx-ham generate topologies/adas-multi-rm-ha.yaml --out /tmp/generated-adas-multi
+          qnx-ham generate topologies/blackbox-external-ha.yaml --out /tmp/generated-blackbox
           qnx-ham scan /tmp/generated-adas-multi --strict
+          qnx-ham scan /tmp/generated-blackbox --strict
 
       - name: Verify QNX 8.0 proof bundle and SHA-256 manifest
         run: |
-          qnx-ham check-evidence evidence/qnx800-x86_64-qemu --junit proof-ci.xml
+          qnx-ham check-evidence evidence/qnx800-x86_64-qemu --junit /tmp/proof-ci.xml
           (cd evidence/qnx800-x86_64-qemu && sha256sum -c SHA256SUMS.txt)

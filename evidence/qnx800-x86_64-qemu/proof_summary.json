@@ -1,6 +1,6 @@
 {
   "topology": "aegis-telemetry-ha",
-  "generated_at": "2026-12-07T11:35:42.198694+00:00",
+  "generated_at": "2026-12-07T12:51:24.475014+00:00",
   "target": "QNX qnx-ham-target 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU x86_64)",
   "compliance_note": "QNX Non-Commercial License v7 Section 4.6(i) compliant: records functional application recovery counts only; zero QNX OS latency benchmarks or OS comparisons.",
   "security_checks": {
@@ -12,9 +12,13 @@
     "proc_ham_tree_inspected": true,
     "fd_leak_baseline_proven": true,
     "pulse_delivery_verified": true,
+    "pulse_wakeup_verified": true,
     "recovery_cb_gain_synced": true,
+    "condstate_raise_verified": true,
+    "kill_entity_verified": true,
     "sliding_window_verified": true,
-    "fallback_io_read_valid_json": true
+    "fallback_io_read_valid_json": true,
+    "multi_rm_verified": true
   },
   "initial_client_fds": 4,
   "naive_leak_fds": {
@@ -53,23 +57,23 @@
       "trials_executed": 10,
       "unguarded_failed_count": 10,
       "unguarded_failed": true,
-      "rm_pid_after": 2142210,
+      "rm_pid_after": 2138114,
       "client_crashed": false,
       "ham_present": false
     },
     {
       "scenario": "crash_loop_escalation",
-      "baseline_type": "unguarded_no_ham",
+      "baseline_type": "unbounded_restart_loop_m50",
       "trials_executed": 10,
       "unguarded_failed_count": 10,
       "unguarded_failed": true,
-      "rm_pid_after": 0,
-      "client_crashed": true,
-      "ham_present": false
+      "fallback_pid_after": 0,
+      "converged_to_fallback": false,
+      "final_generation": 21
     },
     {
       "scenario": "kill_ham_guardian",
-      "baseline_type": "unguarded_no_ham",
+      "baseline_type": "single_supervisor_no_guardian",
       "trials_executed": 10,
       "unguarded_failed_count": 10,
       "unguarded_failed": true,
@@ -102,8 +106,8 @@
         {
           "trial": 1,
           "passed": true,
-          "old_pid": 3424274,
-          "new_pid": 3473426,
+          "old_pid": 3788818,
+          "new_pid": 3837970,
           "reopens": 1,
           "recovery_cbs": 1,
           "pulses": 1,
@@ -113,8 +117,8 @@
         {
           "trial": 2,
           "passed": true,
-          "old_pid": 3473426,
-          "new_pid": 3477522,
+          "old_pid": 3837970,
+          "new_pid": 3842066,
           "reopens": 2,
           "recovery_cbs": 2,
           "pulses": 2,
@@ -124,8 +128,8 @@
         {
           "trial": 3,
           "passed": true,
-          "old_pid": 3477522,
-          "new_pid": 3481618,
+          "old_pid": 3842066,
+          "new_pid": 3846162,
           "reopens": 3,
           "recovery_cbs": 3,
           "pulses": 3,
@@ -135,8 +139,8 @@
         {
           "trial": 4,
           "passed": true,
-          "old_pid": 3481618,
-          "new_pid": 3485714,
+          "old_pid": 3846162,
+          "new_pid": 3850258,
           "reopens": 4,
           "recovery_cbs": 4,
           "pulses": 4,
@@ -146,8 +150,8 @@
         {
           "trial": 5,
           "passed": true,
-          "old_pid": 3485714,
-          "new_pid": 3489810,
+          "old_pid": 3850258,
+          "new_pid": 3854354,
           "reopens": 5,
           "recovery_cbs": 5,
           "pulses": 5,
@@ -157,8 +161,8 @@
         {
           "trial": 6,
           "passed": true,
-          "old_pid": 3489810,
-          "new_pid": 3493906,
+          "old_pid": 3854354,
+          "new_pid": 3858450,
           "reopens": 6,
           "recovery_cbs": 6,
           "pulses": 6,
@@ -168,8 +172,8 @@
         {
           "trial": 7,
           "passed": true,
-          "old_pid": 3493906,
-          "new_pid": 3498002,
+          "old_pid": 3858450,
+          "new_pid": 3862546,
           "reopens": 7,
           "recovery_cbs": 7,
           "pulses": 7,
@@ -179,8 +183,8 @@
         {
           "trial": 8,
           "passed": true,
-          "old_pid": 3498002,
-          "new_pid": 3502098,
+          "old_pid": 3862546,
+          "new_pid": 3866642,
           "reopens": 8,
           "recovery_cbs": 8,
           "pulses": 8,
@@ -190,8 +194,8 @@
         {
           "trial": 9,
           "passed": true,
-          "old_pid": 3502098,
-          "new_pid": 3506194,
+          "old_pid": 3866642,
+          "new_pid": 3870738,
           "reopens": 9,
           "recovery_cbs": 9,
           "pulses": 9,
@@ -201,8 +205,8 @@
         {
           "trial": 10,
           "passed": true,
-          "old_pid": 3506194,
-          "new_pid": 3510290,
+          "old_pid": 3870738,
+          "new_pid": 3874834,
           "reopens": 10,
           "recovery_cbs": 10,
           "pulses": 10,
@@ -224,80 +228,80 @@
         {
           "trial": 1,
           "passed": true,
-          "old_pid": 3510290,
-          "new_pid": 3510295,
+          "old_pid": 3874834,
+          "new_pid": 3874839,
           "reopens": 11,
           "pulses": 11
         },
         {
           "trial": 2,
           "passed": true,
-          "old_pid": 3510295,
-          "new_pid": 3514386,
+          "old_pid": 3874839,
+          "new_pid": 3878930,
           "reopens": 12,
           "pulses": 12
         },
         {
           "trial": 3,
           "passed": true,
-          "old_pid": 3514386,
-          "new_pid": 3518487,
+          "old_pid": 3878930,
+          "new_pid": 3883031,
           "reopens": 13,
           "pulses": 13
         },
         {
           "trial": 4,
           "passed": true,
-          "old_pid": 3518487,
-          "new_pid": 3522578,
+          "old_pid": 3883031,
+          "new_pid": 3887122,
           "reopens": 14,
           "pulses": 14
         },
         {
           "trial": 5,
           "passed": true,
-          "old_pid": 3522578,
-          "new_pid": 3526679,
+          "old_pid": 3887122,
+          "new_pid": 3891223,
           "reopens": 15,
           "pulses": 15
         },
         {
           "trial": 6,
           "passed": true,
-          "old_pid": 3526679,
-          "new_pid": 3530770,
+          "old_pid": 3891223,
+          "new_pid": 3895314,
           "reopens": 16,
           "pulses": 16
         },
         {
           "trial": 7,
           "passed": true,
-          "old_pid": 3530770,
-          "new_pid": 3534871,
+          "old_pid": 3895314,
+          "new_pid": 3899415,
           "reopens": 17,
           "pulses": 17
         },
         {
           "trial": 8,
           "passed": true,
-          "old_pid": 3534871,
-          "new_pid": 3538962,
+          "old_pid": 3899415,
+          "new_pid": 3903506,
           "reopens": 18,
           "pulses": 18
         },
         {
           "trial": 9,
           "passed": true,
-          "old_pid": 3538962,
-          "new_pid": 3543063,
+          "old_pid": 3903506,
+          "new_pid": 3907607,
           "reopens": 19,
           "pulses": 19
         },
         {
           "trial": 10,
           "passed": true,
-          "old_pid": 3543063,
-          "new_pid": 3547154,
+          "old_pid": 3907607,
+          "new_pid": 3911698,
           "reopens": 20,
           "pulses": 20
         }
@@ -316,80 +320,80 @@
         {
           "trial": 1,
           "passed": true,
-          "old_pid": 3547154,
-          "new_pid": 3555346,
+          "old_pid": 3911698,
+          "new_pid": 3919890,
           "reopens": 21,
           "pulses": 22
         },
         {
           "trial": 2,
           "passed": true,
-          "old_pid": 3555346,
-          "new_pid": 3559442,
+          "old_pid": 3919890,
+          "new_pid": 3923986,
           "reopens": 22,
           "pulses": 24
         },
         {
           "trial": 3,
           "passed": true,
-          "old_pid": 3559442,
-          "new_pid": 3563538,
+          "old_pid": 3923986,
+          "new_pid": 3928082,
           "reopens": 23,
           "pulses": 26
         },
         {
           "trial": 4,
           "passed": true,
-          "old_pid": 3563538,
-          "new_pid": 3567634,
+          "old_pid": 3928082,
+          "new_pid": 3932178,
           "reopens": 24,
           "pulses": 28
         },
         {
           "trial": 5,
           "passed": true,
-          "old_pid": 3567634,
-          "new_pid": 3571730,
+          "old_pid": 3932178,
+          "new_pid": 3936274,
           "reopens": 25,
           "pulses": 30
         },
         {
           "trial": 6,
           "passed": true,
-          "old_pid": 3571730,
-          "new_pid": 3575826,
+          "old_pid": 3936274,
+          "new_pid": 3940370,
           "reopens": 26,
           "pulses": 32
         },
         {
           "trial": 7,
           "passed": true,
-          "old_pid": 3575826,
-          "new_pid": 3579922,
+          "old_pid": 3940370,
+          "new_pid": 3944466,
           "reopens": 27,
           "pulses": 34
         },
         {
           "trial": 8,
           "passed": true,
-          "old_pid": 3579922,
-          "new_pid": 3584018,
+          "old_pid": 3944466,
+          "new_pid": 3948562,
           "reopens": 28,
           "pulses": 36
         },
         {
           "trial": 9,
           "passed": true,
-          "old_pid": 3584018,
-          "new_pid": 3588114,
+          "old_pid": 3948562,
+          "new_pid": 3952658,
           "reopens": 29,
           "pulses": 38
         },
         {
           "trial": 10,
           "passed": true,
-          "old_pid": 3588114,
-          "new_pid": 3592210,
+          "old_pid": 3952658,
+          "new_pid": 3956754,
           "reopens": 30,
           "pulses": 40
         }
@@ -408,7 +412,7 @@
         {
           "trial": 1,
           "passed": true,
-          "fallback_pid": 3895314,
+          "fallback_pid": 4280338,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -416,7 +420,7 @@
         {
           "trial": 2,
           "passed": true,
-          "fallback_pid": 4026386,
+          "fallback_pid": 4329490,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -424,7 +428,7 @@
         {
           "trial": 3,
           "passed": true,
-          "fallback_pid": 4067346,
+          "fallback_pid": 4370450,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -432,7 +436,7 @@
         {
           "trial": 4,
           "passed": true,
-          "fallback_pid": 4108306,
+          "fallback_pid": 4411410,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -440,7 +444,7 @@
         {
           "trial": 5,
           "passed": true,
-          "fallback_pid": 4149266,
+          "fallback_pid": 4452370,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -448,7 +452,7 @@
         {
           "trial": 6,
           "passed": true,
-          "fallback_pid": 4190226,
+          "fallback_pid": 4493330,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -456,7 +460,7 @@
         {
           "trial": 7,
           "passed": true,
-          "fallback_pid": 4231186,
+          "fallback_pid": 4534290,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -464,7 +468,7 @@
         {
           "trial": 8,
           "passed": true,
-          "fallback_pid": 4272146,
+          "fallback_pid": 4575250,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -472,7 +476,7 @@
         {
           "trial": 9,
           "passed": true,
-          "fallback_pid": 4313106,
+          "fallback_pid": 4616210,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -480,7 +484,7 @@
         {
           "trial": 10,
           "passed": true,
-          "fallback_pid": 4354066,
+          "fallback_pid": 4657170,
           "mode": "SAFE_FALLBACK",
           "client_crashed": false,
           "last_pulse": "AEGIS_PULSE_ESCALATED"
@@ -500,82 +504,82 @@
         {
           "trial": 1,
           "passed": true,
-          "killed_ham_pid": 4423682,
-          "promoted_ham_pid": 4431892,
-          "new_guardian_pid": 4476930,
-          "post_kill_rm_pid": 4481042
+          "killed_ham_pid": 4726786,
+          "promoted_ham_pid": 4734996,
+          "new_guardian_pid": 4780034,
+          "post_kill_rm_pid": 4784146
         },
         {
           "trial": 2,
           "passed": true,
-          "killed_ham_pid": 4431892,
-          "promoted_ham_pid": 4476930,
-          "new_guardian_pid": 4485140,
-          "post_kill_rm_pid": 4489234
+          "killed_ham_pid": 4734996,
+          "promoted_ham_pid": 4780034,
+          "new_guardian_pid": 4788244,
+          "post_kill_rm_pid": 4792338
         },
         {
           "trial": 3,
           "passed": true,
-          "killed_ham_pid": 4476930,
-          "promoted_ham_pid": 4485140,
-          "new_guardian_pid": 4493314,
-          "post_kill_rm_pid": 4497426
+          "killed_ham_pid": 4780034,
+          "promoted_ham_pid": 4788244,
+          "new_guardian_pid": 4796418,
+          "post_kill_rm_pid": 4800530
         },
         {
           "trial": 4,
           "passed": true,
-          "killed_ham_pid": 4485140,
-          "promoted_ham_pid": 4493314,
-          "new_guardian_pid": 4501524,
-          "post_kill_rm_pid": 4505618
+          "killed_ham_pid": 4788244,
+          "promoted_ham_pid": 4796418,
+          "new_guardian_pid": 4804628,
+          "post_kill_rm_pid": 4808722
         },
         {
           "trial": 5,
           "passed": true,
-          "killed_ham_pid": 4493314,
-          "promoted_ham_pid": 4501524,
-          "new_guardian_pid": 4509698,
-          "post_kill_rm_pid": 4513810
+          "killed_ham_pid": 4796418,
+          "promoted_ham_pid": 4804628,
+          "new_guardian_pid": 4812802,
+          "post_kill_rm_pid": 4816914
         },
         {
           "trial": 6,
           "passed": true,
-          "killed_ham_pid": 4501524,
-          "promoted_ham_pid": 4509698,
-          "new_guardian_pid": 4517908,
-          "post_kill_rm_pid": 4522002
+          "killed_ham_pid": 4804628,
+          "promoted_ham_pid": 4812802,
+          "new_guardian_pid": 4821012,
+          "post_kill_rm_pid": 4825106
         },
         {
           "trial": 7,
           "passed": true,
-          "killed_ham_pid": 4509698,
-          "promoted_ham_pid": 4517908,
-          "new_guardian_pid": 4526082,
-          "post_kill_rm_pid": 4530194
+          "killed_ham_pid": 4812802,
+          "promoted_ham_pid": 4821012,
+          "new_guardian_pid": 4829186,
+          "post_kill_rm_pid": 4833298
         },
         {
           "trial": 8,
           "passed": true,
-          "killed_ham_pid": 4517908,
-          "promoted_ham_pid": 4526082,
-          "new_guardian_pid": 4534292,
-          "post_kill_rm_pid": 4538386
+          "killed_ham_pid": 4821012,
+          "promoted_ham_pid": 4829186,
+          "new_guardian_pid": 4837396,
+          "post_kill_rm_pid": 4841490
         },
         {
           "trial": 9,
           "passed": true,
-          "killed_ham_pid": 4526082,
-          "promoted_ham_pid": 4534292,
-          "new_guardian_pid": 4542466,
-          "post_kill_rm_pid": 4546578
+          "killed_ham_pid": 4829186,
+          "promoted_ham_pid": 4837396,
+          "new_guardian_pid": 4845570,
+          "post_kill_rm_pid": 4849682
         },
         {
           "trial": 10,
           "passed": true,
-          "killed_ham_pid": 4534292,
-          "promoted_ham_pid": 4542466,
-          "new_guardian_pid": 4550676,
-          "post_kill_rm_pid": 4554770
+          "killed_ham_pid": 4837396,
+          "promoted_ham_pid": 4845570,
+          "new_guardian_pid": 4853780,
+          "post_kill_rm_pid": 4857874
         }
       ]
     },

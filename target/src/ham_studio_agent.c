@@ -109,14 +109,32 @@ static void jbuf_append_json_str(json_buf_t *jb, const char *s) {
 static int consttime_eq(const char *a, const char *b) {
     size_t la = strlen(a);
     size_t lb = strlen(b);
-    size_t max_len = la > lb ? la : lb;
-    unsigned char diff = (unsigned char)(la ^ lb);
-    for (size_t i = 0; i < max_len; ++i) {
+    size_t diff = la ^ lb;
+    for (size_t i = 0; i < sizeof(g_auth_token); ++i) {
         unsigned char ca = i < la ? (unsigned char)a[i] : 0U;
         unsigned char cb = i < lb ? (unsigned char)b[i] : 0U;
-        diff |= (unsigned char)(ca ^ cb);
+        diff |= (size_t)(ca ^ cb);
     }
     return diff == 0U;
+}
+
+static int parse_all_digits_pid(const char *s, pid_t *out_pid) {
+    if (s == NULL || *s == '\0') {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (!isdigit(*p)) {
+            return 0;
+        }
+    }
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || end == s || *end != '\0' || v <= 1) {
+        return 0;
+    }
+    *out_pid = (pid_t)v;
+    return 1;
 }
 
 static int count_open_fds(pid_t pid) {
@@ -164,11 +182,8 @@ static void inspect_proc_by_basename(const char *target_base, proc_snap_t *snap)
     }
     struct dirent *de;
     while ((de = readdir(proc_dir)) != NULL) {
-        if (!isdigit((unsigned char)de->d_name[0])) {
-            continue;
-        }
-        pid_t pid = (pid_t)atoi(de->d_name);
-        if (pid <= 1) {
+        pid_t pid = 0;
+        if (!parse_all_digits_pid(de->d_name, &pid)) {
             continue;
         }
         char exe[256];
@@ -242,11 +257,8 @@ static void inspect_ham_pair(proc_snap_t *daemon_snap, proc_snap_t *guardian_sna
     }
     struct dirent *de;
     while ((de = readdir(proc_dir)) != NULL) {
-        if (!isdigit((unsigned char)de->d_name[0])) {
-            continue;
-        }
-        pid_t pid = (pid_t)atoi(de->d_name);
-        if (pid <= 1) {
+        pid_t pid = 0;
+        if (!parse_all_digits_pid(de->d_name, &pid)) {
             continue;
         }
         char exe[256];
@@ -329,6 +341,48 @@ static int read_small_text_file(const char *path, char *buf, size_t cap) {
     return (int)n;
 }
 
+static int is_safe_ham_entity_name(const char *name) {
+    if (name == NULL || name[0] == '\0') {
+        return 0;
+    }
+    size_t len = strlen(name);
+    if (len == 0 || len > 64) {
+        return 0;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char c = (unsigned char)name[i];
+        if (!(isalnum(c) || c == '_' || c == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static pid_t parse_entity_pid_from_info(const char *info_text) {
+    if (info_text == NULL) {
+        return 0;
+    }
+    const char *p = strstr(info_text, "Entity Pid");
+    if (p == NULL) {
+        return 0;
+    }
+    const char *colon = strchr(p, ':');
+    if (colon == NULL) {
+        return 0;
+    }
+    colon++;
+    while (*colon == ' ' || *colon == '\t') {
+        colon++;
+    }
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(colon, &end, 10);
+    if (errno != 0 || end == colon || v <= 1) {
+        return 0;
+    }
+    return (pid_t)v;
+}
+
 static void build_inspect_ham_json(char *out, size_t out_sz) {
     proc_snap_t s_ham, s_guard;
     inspect_ham_pair(&s_ham, &s_guard);
@@ -376,16 +430,21 @@ static void build_inspect_ham_json(char *out, size_t out_sz) {
             continue;
         }
         char info_path[416];
-        char ent_info[512];
-        snprintf(info_path, sizeof(info_path), "%s/.info", ent_path);
+        char ent_info[2048];
+        int ip_n = snprintf(info_path, sizeof(info_path), "%s/.info", ent_path);
+        if (ip_n < 0 || ip_n >= (int)sizeof(info_path)) {
+            closedir(edir);
+            continue;
+        }
         (void)read_small_text_file(info_path, ent_info, sizeof(ent_info));
+        pid_t ent_pid = parse_entity_pid_from_info(ent_info);
 
         if (ent_count > 0) {
             jbuf_appendf(&jb, ",");
         }
         jbuf_appendf(&jb, "{\"name\":");
         jbuf_append_json_str(&jb, ede->d_name);
-        jbuf_appendf(&jb, ",\"info\":");
+        jbuf_appendf(&jb, ",\"pid\":%d,\"info\":", (int)ent_pid);
         jbuf_append_json_str(&jb, ent_info);
         jbuf_appendf(&jb, ",\"conditions\":[");
 
@@ -395,8 +454,11 @@ static void build_inspect_ham_json(char *out, size_t out_sz) {
             if (cde->d_name[0] == '.') {
                 continue;
             }
-            char cond_path[512];
-            snprintf(cond_path, sizeof(cond_path), "%s/%s", ent_path, cde->d_name);
+            char cond_path[648];
+            int cp_n = snprintf(cond_path, sizeof(cond_path), "%s/%s", ent_path, cde->d_name);
+            if (cp_n < 0 || cp_n >= (int)sizeof(cond_path)) {
+                continue;
+            }
             DIR *cdir = opendir(cond_path);
             if (cdir == NULL) {
                 continue;
@@ -508,8 +570,12 @@ static void build_status_json(char *out, size_t out_sz) {
 }
 
 static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t resp_sz) {
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s", raw_cmd ? raw_cmd : "");
+    char buf[512];
+    if (raw_cmd == NULL || strlen(raw_cmd) >= sizeof(buf)) {
+        snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"request_too_long\"}\n");
+        return;
+    }
+    snprintf(buf, sizeof(buf), "%s", raw_cmd);
     size_t len = strlen(buf);
     while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' ' || buf[len - 1] == '\t')) {
         buf[--len] = '\0';
@@ -613,11 +679,62 @@ static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t
         );
         return;
     }
+    if (strcmp(cmd, "INJECT_RAISE_FAULT") == 0) {
+        int fd = open(AEGIS_DEFAULT_MOUNT, O_RDONLY);
+        if (fd < 0) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"cannot open telemetry device\"}\n");
+            return;
+        }
+        int dev_info = 0;
+        int rc = devctl(fd, DCMD_AEGIS_RAISE_FAULT, NULL, 0, &dev_info);
+        close(fd);
+        int ok = (rc == EOK && dev_info == 0);
+        snprintf(resp, resp_sz, "{\"ok\":%s,\"action\":\"RAISE_FAULT_DEVCTL\",\"rc\":%d,\"dev_info\":%d}\n", ok ? "true" : "false", rc, dev_info);
+        return;
+    }
+    if (strncmp(cmd, "KILL_ENTITY ", 12) == 0) {
+        const char *ename = cmd + 12;
+        while (*ename == ' ') {
+            ename++;
+        }
+        if (!is_safe_ham_entity_name(ename)) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"invalid_entity_name\"}\n");
+            return;
+        }
+        char info_path[256];
+        char ent_info[2048];
+        snprintf(info_path, sizeof(info_path), "/proc/ham/%s/.info", ename);
+        if (read_small_text_file(info_path, ent_info, sizeof(ent_info)) <= 0) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"entity_not_found\"}\n");
+            return;
+        }
+        pid_t target_pid = parse_entity_pid_from_info(ent_info);
+        proc_snap_t s_ham, s_guard;
+        inspect_ham_pair(&s_ham, &s_guard);
+        if (target_pid <= 1 || target_pid == getpid() || target_pid == s_ham.pid || target_pid == s_guard.pid) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"invalid_entity_pid\"}\n");
+            return;
+        }
+        int rc = kill(target_pid, SIGKILL);
+        snprintf(
+            resp,
+            resp_sz,
+            "{\"ok\":%s,\"action\":\"KILL_ENTITY\",\"entity\":\"%s\",\"target_pid\":%d}\n",
+            rc == 0 ? "true" : "false",
+            ename,
+            (int)target_pid
+        );
+        return;
+    }
     snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unknown_command\"}\n");
 }
 
-static ssize_t recv_line(int cfd, char *buf, size_t max_sz) {
+static ssize_t recv_line(int cfd, char *buf, size_t max_sz, int *truncated_out) {
     size_t total = 0;
+    int saw_newline = 0;
+    if (truncated_out != NULL) {
+        *truncated_out = 0;
+    }
     while (total + 1 < max_sz) {
         ssize_t n = recv(cfd, buf + total, max_sz - 1 - total, 0);
         if (n < 0) {
@@ -630,11 +747,19 @@ static ssize_t recv_line(int cfd, char *buf, size_t max_sz) {
             break;
         }
         total += (size_t)n;
-        if (memchr(buf, '\n', total) != NULL) {
+        char *nl = (char *)memchr(buf, '\n', total);
+        if (nl != NULL) {
+            *nl = '\0';
+            saw_newline = 1;
             break;
         }
     }
-    buf[total] = '\0';
+    if (!saw_newline) {
+        buf[total] = '\0';
+        if (total + 1 >= max_sz && truncated_out != NULL) {
+            *truncated_out = 1;
+        }
+    }
     return (ssize_t)total;
 }
 
@@ -721,10 +846,14 @@ static int serve_tcp(const char *bind_ip, int port) {
         setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-        char req[256];
-        ssize_t n = recv_line(cfd, req, sizeof(req));
-        if (n > 0) {
-            char resp[8192];
+        char req[512];
+        int truncated = 0;
+        ssize_t n = recv_line(cfd, req, sizeof(req), &truncated);
+        if (truncated) {
+            const char *err_msg = "{\"ok\":false,\"error\":\"request_too_long\"}\n";
+            send_all(cfd, err_msg, strlen(err_msg));
+        } else if (n > 0) {
+            char resp[16384];
             handle_command(req, 1, resp, sizeof(resp));
             send_all(cfd, resp, strlen(resp));
         }
@@ -788,7 +917,7 @@ int main(int argc, char **argv) {
     }
 
     if (oneshot != NULL) {
-        char resp[8192];
+        char resp[16384];
         handle_command(oneshot, 0, resp, sizeof(resp));
         fputs(resp, stdout);
         return EXIT_SUCCESS;

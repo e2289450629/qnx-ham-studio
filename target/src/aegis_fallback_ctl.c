@@ -220,15 +220,18 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
     while (g_running) {
-        ctp = dispatch_block(ctp);
-        if (ctp == NULL) {
+        dispatch_context_t *next = dispatch_block(ctp);
+        if (next == NULL) {
             if (errno == EINTR) {
                 continue;
             }
             break;
         }
+        ctp = next;
         dispatch_handler(ctp);
     }
+    dispatch_context_free(ctp);
     resmgr_detach(dpp, id, 0);
+    dispatch_destroy(dpp);
     return EXIT_SUCCESS;
 }

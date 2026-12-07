@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="QNX-HAM Studio Cover Card">
+  <defs>
+    <pattern id="cover-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.05" fill="#1E2939" />
+    </pattern>
+  </defs>
+
+  <!-- Cold Slate Avionics Background -->
+  <rect x="0" y="0" width="1200" height="630" fill="#0D1117" />
+  <rect x="0" y="0" width="1200" height="630" fill="url(#cover-grid)" opacity="0.72" />
+  <rect x="24" y="24" width="1152" height="582" rx="14" fill="none" stroke="#253041" stroke-width="2" />
+
+  <!-- Top Telemetry Accent Rule -->
+  <rect x="52" y="52" width="1096" height="3" fill="#253041" />
+  <rect x="52" y="52" width="320" height="3" fill="#18B89A" />
+  <rect x="382" y="52" width="130" height="3" fill="#4DA3FF" />
+
+  <!-- Top Metadata Line -->
+  <text x="52" y="88" fill="#18B89A" font-family="'JetBrains Mono', Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1.6">QNX OS 8.0  |  HIGH AVAILABILITY MANAGER &amp; GUARDIAN  |  APACHE-2.0</text>
+  <text x="1148" y="88" text-anchor="end" fill="#9FB0C4" font-family="'JetBrains Mono', Consolas, monospace" font-size="15" font-weight="500">x86_64 + aarch64le</text>
+
+  <!-- Left Brand Emblem -->
+  <g transform="translate(56, 134)">
+    <rect x="0" y="0" width="256" height="256" rx="28" fill="#121821" stroke="#3B4D66" stroke-width="2.5" />
+    <path d="M 22 44 L 22 22 L 44 22" fill="none" stroke="#4DA3FF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 234 44 L 234 22 L 212 22" fill="none" stroke="#4DA3FF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 22 212 L 22 234 L 44 234" fill="none" stroke="#18B89A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 234 212 L 234 234 L 212 234" fill="none" stroke="#18B89A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+
+    <path d="M 128 38 L 200 68 L 200 134 C 200 182 168 212 128 226 C 88 212 56 182 56 134 L 56 68 Z" fill="#141C27" stroke="#18B89A" stroke-width="5.5" stroke-linejoin="round" />
+    <path d="M 128 52 L 186 76 L 186 132 C 186 171 159 196 128 208" fill="none" stroke="#4DA3FF" stroke-width="3.2" stroke-dasharray="9 6" stroke-linecap="round" />
+    <path d="M 74 130 L 98 130 L 113 92 L 132 166 L 148 114 L 161 130 L 183 130" fill="none" stroke="#18B89A" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="183" cy="130" r="6.5" fill="#4DA3FF" />
+    <circle cx="74" cy="130" r="5.5" fill="#18B89A" />
+  </g>
+
+  <!-- Right Title & Value Statement -->
+  <text x="354" y="210" fill="#E6EDF5" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="76" font-weight="600" letter-spacing="-1.5">QNX-HAM Studio</text>
+  <text x="356" y="262" fill="#9FB0C4" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="25" font-weight="400">Declarative High-Availability, Microkernel Self-Healing</text>
+  <text x="356" y="296" fill="#9FB0C4" font-family="'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif" font-size="25" font-weight="400">&amp; Chaos Verification Workbench for QNX OS 8.0</text>
+
+  <!-- Key Real-World Components Row -->
+  <g transform="translate(356, 330)" font-family="'JetBrains Mono', Consolas, monospace" font-size="14" font-weight="600">
+    <rect x="0" y="0" width="218" height="36" rx="6" fill="#121821" stroke="#18B89A" stroke-width="1.4" />
+    <text x="109" y="23" text-anchor="middle" fill="#18B89A">12-Rule SPOF + C Scan</text>
+
+    <rect x="232" y="0" width="212" height="36" rx="6" fill="#121821" stroke="#4DA3FF" stroke-width="1.4" />
+    <text x="338" y="23" text-anchor="middle" fill="#4DA3FF">qnx_ha_client.h (dup2)</text>
+
+    <rect x="458" y="0" width="198" height="36" rx="6" fill="#121821" stroke="#3B4D66" stroke-width="1.4" />
+    <text x="557" y="23" text-anchor="middle" fill="#E6EDF5">/proc/ham + SARIF</text>
+
+    <rect x="670" y="0" width="118" height="36" rx="6" fill="#121821" stroke="#E5A00D" stroke-width="1.4" />
+    <text x="729" y="23" text-anchor="middle" fill="#E5A00D">MCP + A2A</text>
+  </g>
+
+  <!-- Bottom Verified Functional Telemetry Strip (QDL v7 Section 4.6(i) Compliant: Counts Only) -->
+  <g transform="translate(56, 442)">
+    <rect x="0" y="0" width="1088" height="122" rx="10" fill="#121821" stroke="#253041" stroke-width="1.5" />
+    <line x1="272" y1="18" x2="272" y2="104" stroke="#253041" stroke-width="1.2" />
+    <line x1="544" y1="18" x2="544" y2="104" stroke="#253041" stroke-width="1.2" />
+    <line x1="816" y1="18" x2="816" y2="104" stroke="#253041" stroke-width="1.2" />
+
+    <text x="26" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">QNX 8.0 QEMU TRIALS</text>
+    <text x="26" y="76" fill="#18B89A" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">60 / 60 PASS</text>
+    <text x="26" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13.5">vs. 60/60 baseline failures (0 crashes)</text>
+
+    <text x="298" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">MICROKERNEL CHECKS</text>
+    <text x="298" y="76" fill="#4DA3FF" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">15 / 15 PASS</text>
+    <text x="298" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13">5 Pulses + CONDSTATE &amp; RAISE</text>
+
+    <text x="570" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">GUARDIAN CHAIN</text>
+    <text x="570" y="76" fill="#E6EDF5" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">10x PROMOTE</text>
+    <text x="570" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13.5">SIGKILL HAM -> Guardian takes over</text>
+
+    <text x="842" y="34" fill="#8498B0" font-family="'JetBrains Mono', Consolas, monospace" font-size="13" font-weight="600">MULTI-RM ISOLATION</text>
+    <text x="842" y="76" fill="#E5A00D" font-family="'JetBrains Mono', Consolas, monospace" font-size="34" font-weight="600">0 LEAKS</text>
+    <text x="842" y="102" fill="#9FB0C4" font-family="'IBM Plex Sans', sans-serif" font-size="13.5">Radar healed, Brake 0 disruption</text>
+  </g>
+</svg>

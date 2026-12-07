@@ -1,0 +1,55 @@
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: blackbox-external-ha
+  target: qnx800-x86_64-qemu
+  description: >-
+    External HAM supervision topology (self_attach: false) for unmodified closed-source
+    or third-party QNX binaries using ham_attach(), ham_entity(), and CONDABNORMALDEATH.
+
+ham:
+  binary: /system/bin/ham
+  guardian: true
+  verbosity: 2
+
+entities:
+  - id: vendor_imu_daemon
+    name: vendor_imu_daemon
+    kind: resource_manager
+    mount_path: /dev/vendor/imu0
+    binary: /opt/vendor/bin/vendor_imu_daemon
+    args:
+      - "-p"
+      - "/dev/vendor/imu0"
+    self_attach: false
+    heartbeat:
+      enabled: false
+    recovery:
+      on_abnormal_death:
+        action: restart
+        max_restarts: 2
+        window_sec: 30
+        notify_pulse: true
+        escalate_to: vendor_imu_safe_hold
+
+  - id: vendor_imu_safe_hold
+    name: vendor_imu_safe_hold
+    kind: fallback
+    mount_path: /dev/vendor/imu0
+    binary: /system/bin/vendor_imu_safe_hold
+    args:
+      - "-p"
+      - "/dev/vendor/imu0"
+    self_attach: false
+    heartbeat:
+      enabled: false
+    recovery: {}
+
+clients:
+  - id: nav_estimator_client
+    binary: /system/bin/nav_estimator_client
+    target_entity: vendor_imu_daemon
+    target_path: /dev/vendor/imu0
+    use_ha_reopen: true
+    recovery_retries: 10
+    retry_backoff_ms: 250
+    poll_interval_ms: 200

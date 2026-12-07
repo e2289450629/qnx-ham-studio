@@ -1,6 +1,6 @@
 # QNX-HAM Studio Verification Report: `aegis-telemetry-ha`
 
-- **Generated (UTC):** `2026-12-07T11:35:42.198694+00:00`
+- **Generated (UTC):** `2026-12-07T12:51:24.475014+00:00`
 - **Target Environment:** `QNX qnx-ham-target 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU x86_64)`
 - **Compliance Notice (QDL v7 Section 4.6(i)):** Functional application recovery counts only; zero QNX OS latency benchmarks or cross-OS comparisons.
 
@@ -17,7 +17,7 @@
 
 **Overall Functional Proof:** `60/60` managed self-healing trials passed vs. `60/60` unguarded/FD-leak baseline failures.
 
-## Live Microkernel & Hardening Checks (`11/11` PASS)
+## Live Microkernel & Hardening Checks (`15/15` PASS)
 
 - `unit_test_qnx_ha_passed`: **PASS**
 - `io_read_valid_json`: **PASS**
@@ -27,6 +27,10 @@
 - `proc_ham_tree_inspected`: **PASS**
 - `fd_leak_baseline_proven`: **PASS**
 - `pulse_delivery_verified`: **PASS**
+- `pulse_wakeup_verified`: **PASS**
 - `recovery_cb_gain_synced`: **PASS**
+- `condstate_raise_verified`: **PASS**
+- `kill_entity_verified`: **PASS**
 - `sliding_window_verified`: **PASS**
 - `fallback_io_read_valid_json`: **PASS**
+- `multi_rm_verified`: **PASS**

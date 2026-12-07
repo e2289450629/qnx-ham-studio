@@ -1,0 +1,19 @@
+# Valid QNX OS 8.0 mkqnximage system_files.custom / IFS snippet for QNX-HAM Studio
+# Passes `qnx-ham check-image examples/valid_system_files.custom --strict`
+
+[+script] startup-script = {
+    /system/bin/ham -vv -f /tmp/ham.log &
+    waitfor /proc/ham 5
+    /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 2 -w 30 &
+    waitfor /dev/aegis/telemetry 5
+    /system/bin/aegis_ctrl_client -p /dev/aegis/telemetry &
+}
+
+lib/libham.so.2=usr/lib/libham.so.2
+[type=link] lib/libham.so=libham.so.2
+bin/ham=usr/sbin/ham
+bin/hamctrl=usr/sbin/hamctrl
+bin/aegis_sensor_rm=/tmp/staging/aegis_sensor_rm
+bin/aegis_fallback_ctl=/tmp/staging/aegis_fallback_ctl
+bin/aegis_ctrl_client=/tmp/staging/aegis_ctrl_client
+bin/ham_studio_agent=/tmp/staging/ham_studio_agent

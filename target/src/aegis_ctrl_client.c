@@ -31,10 +31,19 @@
 #include "qnx_ha_client.h"
 
 static volatile sig_atomic_t g_running = 1;
-static volatile uint32_t g_pulse_rx_count = 0;
-static volatile int g_last_pulse_code = 0;
-static volatile int g_last_pulse_val = 0;
+static uint32_t g_pulse_rx_count = 0;
+static uint32_t g_pulse_wakeup_count = 0;
+static uint32_t g_state_pulse_count = 0;
+static uint32_t g_raise_pulse_count = 0;
+static int g_last_pulse_code = 0;
+static int g_last_pulse_val = 0;
 static int g_chid = -1;
+
+static pthread_mutex_t g_wake_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wake_cond;
+static int g_wake_cond_ready = 0;
+static int g_pulse_wakeup_pending = 0;
 
 typedef struct client_recovery_ctx {
     uint32_t desired_gain;
@@ -69,26 +78,55 @@ static const char *pulse_code_label(int code) {
     if (code == AEGIS_PULSE_ESCALATED) {
         return "AEGIS_PULSE_ESCALATED";
     }
+    if (code == AEGIS_PULSE_STATE_DEGRADED) {
+        return "AEGIS_PULSE_STATE_DEGRADED";
+    }
+    if (code == AEGIS_PULSE_FAULT_RAISED) {
+        return "AEGIS_PULSE_FAULT_RAISED";
+    }
     return "NONE";
 }
 
-static void log_client_event(const char *event, uint32_t gen, const char *detail) {
-    FILE *efp = fopen(AEGIS_EVENT_LOG, "a");
-    if (efp == NULL) {
+static void fputs_json_escaped(FILE *fp, const char *s) {
+    if (s == NULL) {
         return;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    fprintf(
-        efp,
-        "{\"ts_s\":%ld,\"component\":\"aegis_ctrl_client\",\"pid\":%d,\"gen\":%u,\"event\":\"%s\",\"detail\":\"%s\"}\n",
-        (long)ts.tv_sec,
-        (int)getpid(),
-        (unsigned)gen,
-        event,
-        detail
-    );
-    fclose(efp);
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', fp);
+            fputc((int)*p, fp);
+        } else if (*p == '\n') {
+            fputs("\\n", fp);
+        } else if (*p == '\r') {
+            fputs("\\r", fp);
+        } else if (*p < 0x20U) {
+            fprintf(fp, "\\u%04x", (unsigned)*p);
+        } else {
+            fputc((int)*p, fp);
+        }
+    }
+}
+
+static void log_client_event(const char *event, uint32_t gen, const char *detail) {
+    pthread_mutex_lock(&g_log_mu);
+    FILE *efp = fopen(AEGIS_EVENT_LOG, "a");
+    if (efp != NULL) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        fprintf(
+            efp,
+            "{\"ts_s\":%ld,\"component\":\"aegis_ctrl_client\",\"pid\":%d,\"gen\":%u,\"event\":\"",
+            (long)ts.tv_sec,
+            (int)getpid(),
+            (unsigned)gen
+        );
+        fputs_json_escaped(efp, event ? event : "");
+        fputs("\",\"detail\":\"", efp);
+        fputs_json_escaped(efp, detail ? detail : "");
+        fputs("\"}\n", efp);
+        fclose(efp);
+    }
+    pthread_mutex_unlock(&g_log_mu);
 }
 
 static void *pulse_receiver_thread(void *arg) {
@@ -102,22 +140,100 @@ static void *pulse_receiver_thread(void *arg) {
             }
             break;
         }
+        pthread_mutex_lock(&g_wake_mu);
         g_pulse_rx_count++;
         g_last_pulse_code = (int)pulse.code;
         g_last_pulse_val = (int)pulse.value.sival_int;
+        if (pulse.code == AEGIS_PULSE_STATE_DEGRADED) {
+            g_state_pulse_count++;
+        } else if (pulse.code == AEGIS_PULSE_FAULT_RAISED) {
+            g_raise_pulse_count++;
+        } else if (pulse.code == AEGIS_PULSE_RM_DEATH || pulse.code == AEGIS_PULSE_ESCALATED) {
+            /* Event-driven wakeup: immediately nudge main loop out of timed wait to reconnect */
+            g_pulse_wakeup_pending = 1;
+            if (g_wake_cond_ready) {
+                pthread_cond_signal(&g_wake_cond);
+            }
+        }
+        uint32_t rx_snap = g_pulse_rx_count;
+        uint32_t wake_snap = g_pulse_wakeup_count;
+        pthread_mutex_unlock(&g_wake_mu);
+
         char detail[128];
         snprintf(
             detail,
             sizeof(detail),
-            "code=%s(%d) val=%d rx_total=%u",
+            "code=%s(%d) val=%d rx_total=%u wakeups=%u",
             pulse_code_label((int)pulse.code),
             (int)pulse.code,
             (int)pulse.value.sival_int,
-            (unsigned)g_pulse_rx_count
+            (unsigned)rx_snap,
+            (unsigned)wake_snap
         );
         log_client_event("ham_pulse_received", (uint32_t)pulse.value.sival_int, detail);
     }
     return NULL;
+}
+
+static int init_wakeup_cond(void) {
+    pthread_condattr_t cattr;
+    if (pthread_condattr_init(&cattr) != 0) {
+        return -1;
+    }
+    if (pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC) != 0) {
+        pthread_condattr_destroy(&cattr);
+        return -1;
+    }
+    int rc = pthread_cond_init(&g_wake_cond, &cattr);
+    pthread_condattr_destroy(&cattr);
+    if (rc == 0) {
+        g_wake_cond_ready = 1;
+    }
+    return rc;
+}
+
+static void destroy_wakeup_cond(void) {
+    if (g_wake_cond_ready) {
+        pthread_cond_destroy(&g_wake_cond);
+        g_wake_cond_ready = 0;
+    }
+}
+
+/* Wait up to poll_ms on CLOCK_MONOTONIC (sliced <= 250ms for fast SIGTERM), or wake immediately on HAM pulse */
+static int wait_poll_or_pulse(int poll_ms) {
+    if (!g_wake_cond_ready) {
+        qnx_ha_sleep_ms(poll_ms);
+        return 0;
+    }
+    int remaining = poll_ms > 0 ? poll_ms : 10;
+    while (g_running && remaining > 0) {
+        int slice = remaining > 250 ? 250 : remaining;
+        remaining -= slice;
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint64_t add_ns = (uint64_t)slice * 1000000ULL;
+        ts.tv_sec += (time_t)(add_ns / 1000000000ULL);
+        ts.tv_nsec += (long)(add_ns % 1000000000ULL);
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec += 1;
+            ts.tv_nsec -= 1000000000L;
+        }
+        pthread_mutex_lock(&g_wake_mu);
+        while (g_running && !g_pulse_wakeup_pending) {
+            int rc = pthread_cond_timedwait(&g_wake_cond, &g_wake_mu, &ts);
+            if (rc == ETIMEDOUT || rc != 0) {
+                break;
+            }
+        }
+        if (g_pulse_wakeup_pending) {
+            g_pulse_wakeup_pending = 0;
+            g_pulse_wakeup_count++;
+            pthread_mutex_unlock(&g_wake_mu);
+            return 1;
+        }
+        pthread_mutex_unlock(&g_wake_mu);
+    }
+    return 0;
 }
 
 /*
@@ -174,11 +290,22 @@ static void write_status(
         unlink(tmp_path);
         return;
     }
+    pthread_mutex_lock(&g_wake_mu);
+    uint32_t rx_snap = g_pulse_rx_count;
+    uint32_t wake_snap = g_pulse_wakeup_count;
+    uint32_t state_snap = g_state_pulse_count;
+    uint32_t raise_snap = g_raise_pulse_count;
+    int code_snap = g_last_pulse_code;
+    int val_snap = g_last_pulse_val;
+    pthread_mutex_unlock(&g_wake_mu);
+
     fprintf(
         fp,
         "{\"client_pid\":%d,\"orig_fd\":%d,\"cur_fd\":%d,\"fd_preserved\":%s,"
         "\"ok_frames\":%u,\"reopen_count\":%u,\"fail_count\":%u,\"recovery_cb_count\":%u,"
-        "\"pulse_chid\":%d,\"pulse_rx_count\":%u,\"last_pulse_code\":\"%s\",\"last_pulse_val\":%d,"
+        "\"pulse_chid\":%d,\"pulse_rx_count\":%u,\"pulse_wakeup_count\":%u,"
+        "\"state_pulse_count\":%u,\"raise_pulse_count\":%u,"
+        "\"last_pulse_code\":\"%s\",\"last_pulse_val\":%d,"
         "\"crashed\":%s,\"last_server_pid\":%d,\"last_gen\":%u,\"last_mode\":\"%s\","
         "\"last_seq\":%u,\"last_config_gain\":%u}\n",
         (int)getpid(),
@@ -190,9 +317,12 @@ static void write_status(
         (unsigned)failures,
         (unsigned)recovery_cbs,
         g_chid,
-        (unsigned)g_pulse_rx_count,
-        pulse_code_label(g_last_pulse_code),
-        g_last_pulse_val,
+        (unsigned)rx_snap,
+        (unsigned)wake_snap,
+        (unsigned)state_snap,
+        (unsigned)raise_snap,
+        pulse_code_label(code_snap),
+        val_snap,
         crashed ? "true" : "false",
         last_frame ? (int)last_frame->server_pid : 0,
         last_frame ? (unsigned)last_frame->generation : 0U,
@@ -200,8 +330,11 @@ static void write_status(
         last_frame ? (unsigned)last_frame->seq : 0U,
         last_frame ? (unsigned)last_frame->config_gain : 0U
     );
-    fclose(fp);
-    rename(tmp_path, status_path);
+    if (fclose(fp) == 0) {
+        rename(tmp_path, status_path);
+    } else {
+        unlink(tmp_path);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -259,10 +392,11 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
 
-    /* Create public QNX microkernel Channel to receive HAM ham_action_notify_pulse() events */
+    /* Initialize CLOCK_MONOTONIC condvar and public microkernel Channel for HAM Pulses */
     pthread_t pulse_tid = 0;
     int pulse_started = 0;
     if (enable_recovery) {
+        (void)init_wakeup_cond();
         g_chid = ChannelCreate(0);
         if (g_chid >= 0 && pthread_create(&pulse_tid, NULL, pulse_receiver_thread, NULL) == 0) {
             pulse_started = 1;
@@ -275,8 +409,13 @@ int main(int argc, char **argv) {
         write_status(status_path, -1, -1, 0, 0, 1, 0, NULL, 1);
         fprintf(stderr, "aegis_ctrl_client: open %s failed: %s\n", mount_path, strerror(errno));
         if (g_chid >= 0) {
+            g_running = 0;
             ChannelDestroy(g_chid);
+            if (pulse_started) {
+                pthread_join(pulse_tid, NULL);
+            }
         }
+        destroy_wakeup_cond();
         return EXIT_FAILURE;
     }
 
@@ -322,7 +461,7 @@ int main(int argc, char **argv) {
                         break;
                     }
                 }
-                usleep((useconds_t)((uint64_t)backoff_ms * 1000ULL));
+                qnx_ha_sleep_ms(backoff_ms);
             }
         }
 
@@ -348,28 +487,35 @@ int main(int argc, char **argv) {
             fflush(stdout);
             qnx_ha_close(&conn);
             if (g_chid >= 0) {
+                g_running = 0;
                 ChannelDestroy(g_chid);
                 if (pulse_started) {
                     pthread_join(pulse_tid, NULL);
                 }
             }
+            destroy_wakeup_cond();
             return EXIT_FAILURE;
         }
 
         ok_frames++;
         if (recovered_attempts > 0 || (last_pid != 0 && frame.server_pid != last_pid)) {
             char detail[160];
+            pthread_mutex_lock(&g_wake_mu);
+            uint32_t rx_snap = g_pulse_rx_count;
+            uint32_t wake_snap = g_pulse_wakeup_count;
+            pthread_mutex_unlock(&g_wake_mu);
             snprintf(
                 detail,
                 sizeof(detail),
-                "old_srv=%d new_srv=%d fd=%d mode=%s gain=%u attempts=%d pulses=%u",
+                "old_srv=%d new_srv=%d fd=%d mode=%s gain=%u attempts=%d pulses=%u wakeups=%u",
                 (int)last_pid,
                 (int)frame.server_pid,
                 conn.fd,
                 frame.mode == AEGIS_MODE_SAFE_FALLBACK ? "SAFE_FALLBACK" : "PRIMARY",
                 (unsigned)frame.config_gain,
                 recovered_attempts,
-                (unsigned)g_pulse_rx_count
+                (unsigned)rx_snap,
+                (unsigned)wake_snap
             );
             log_client_event("client_reconnected", frame.generation, detail);
         }
@@ -385,7 +531,7 @@ int main(int argc, char **argv) {
             &frame,
             0
         );
-        usleep((useconds_t)((uint64_t)poll_ms * 1000ULL));
+        (void)wait_poll_or_pulse(poll_ms);
     }
 
     qnx_ha_close(&conn);
@@ -395,5 +541,6 @@ int main(int argc, char **argv) {
             pthread_join(pulse_tid, NULL);
         }
     }
+    destroy_wakeup_cond();
     return EXIT_SUCCESS;
 }

@@ -4,12 +4,261 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .auditor import AuditReport
+from .c_scanner import CScanReport
+from .image_checker import ImageCheckReport
+
+SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json"
+
+
+def _sarif_level(severity: str) -> str:
+    return "error" if severity == "ERROR" else "warning"
+
+
+def _sarif_uri(path_str: str) -> str:
+    normalized = str(path_str or "unknown").replace("\\", "/").lstrip("/")
+    if len(normalized) >= 2 and normalized[1] == ":":
+        normalized = Path(path_str).name
+    return urllib.parse.quote(normalized, safe="/._-~")
+
+
+def audit_to_sarif(report: AuditReport, artifact_uri: str = "ha-topology.yaml") -> str:
+    """Serialize YAML topology SPOF audit findings to SARIF 2.1.0 JSON for GitHub Code Scanning."""
+    rules: list[dict[str, Any]] = []
+    rule_indices: dict[str, int] = {}
+    results: list[dict[str, Any]] = []
+    safe_uri = _sarif_uri(artifact_uri)
+    for f in report.findings:
+        if f.rule_id not in rule_indices:
+            rule_indices[f.rule_id] = len(rules)
+            rules.append(
+                {
+                    "id": f.rule_id,
+                    "shortDescription": {"text": f"QNX 8.0 HAM Topology Rule {f.rule_id}"},
+                    "fullDescription": {"text": f.title},
+                    "help": {"text": f"QNX API: {f.qnx_api_ref}\nSuggested Fix: {f.suggested_fix}"},
+                    "defaultConfiguration": {"level": _sarif_level(f.severity)},
+                }
+            )
+        results.append(
+            {
+                "ruleId": f.rule_id,
+                "ruleIndex": rule_indices[f.rule_id],
+                "level": _sarif_level(f.severity),
+                "message": {"text": f"[{f.path}] {f.title} - {f.detail} (Fix: {f.suggested_fix})"},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": safe_uri},
+                            "region": {"startLine": 1},
+                        }
+                    }
+                ],
+            }
+        )
+    sarif = {
+        "$schema": SARIF_SCHEMA_URL,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "QNX-HAM Studio Topology Auditor",
+                        "version": __version__,
+                        "informationUri": "https://github.com/e2289450629/qnx-ham-studio",
+                        "rules": rules,
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2) + "\n"
+
+
+def c_scan_to_sarif(report: CScanReport) -> str:
+    """Serialize QNX 8.0 C/C++ HAM scanner findings to SARIF 2.1.0 JSON."""
+    rules: list[dict[str, Any]] = []
+    rule_indices: dict[str, int] = {}
+    results: list[dict[str, Any]] = []
+    for f in report.findings:
+        if f.rule_id not in rule_indices:
+            rule_indices[f.rule_id] = len(rules)
+            rules.append(
+                {
+                    "id": f.rule_id,
+                    "shortDescription": {"text": f"QNX 8.0 C/C++ Rule {f.rule_id}"},
+                    "fullDescription": {"text": f.qnx_api_ref},
+                    "help": {"text": f"QNX API: {f.qnx_api_ref}\nSuggested Fix: {f.suggested_fix}"},
+                    "defaultConfiguration": {"level": _sarif_level(f.severity)},
+                }
+            )
+        loc: dict[str, Any] = {
+            "physicalLocation": {
+                "artifactLocation": {"uri": _sarif_uri(f.file)},
+                "region": {"startLine": max(1, int(f.line))},
+            }
+        }
+        if f.snippet:
+            loc["physicalLocation"]["region"]["snippet"] = {"text": f.snippet}
+        results.append(
+            {
+                "ruleId": f.rule_id,
+                "ruleIndex": rule_indices[f.rule_id],
+                "level": _sarif_level(f.severity),
+                "message": {"text": f"{f.title} - {f.detail} (Fix: {f.suggested_fix})"},
+                "locations": [loc],
+            }
+        )
+    sarif = {
+        "$schema": SARIF_SCHEMA_URL,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "QNX-HAM Studio C/C++ Scanner",
+                        "version": __version__,
+                        "informationUri": "https://github.com/e2289450629/qnx-ham-studio",
+                        "rules": rules,
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2) + "\n"
+
+
+def c_scan_to_junit_xml(report: CScanReport) -> str:
+    """Serialize QNX 8.0 C/C++ scanner findings to JUnit XML for CI gates."""
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": f"qnx-ham-cscan:{report.target}",
+            "tests": str(max(1, len(report.findings))),
+            "failures": str(report.error_count),
+            "errors": "0",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    if not report.findings:
+        ET.SubElement(
+            suite,
+            "testcase",
+            attrib={"classname": report.target, "name": "QNXC001-QNXC012:all_rules"},
+        )
+    else:
+        for f in report.findings:
+            tc = ET.SubElement(
+                suite,
+                "testcase",
+                attrib={"classname": f.file, "name": f"{f.rule_id}:{f.file}:{f.line}"},
+            )
+            if f.severity == "ERROR":
+                fail = ET.SubElement(tc, "failure", attrib={"type": f.rule_id, "message": f.title})
+                fail.text = (
+                    f"{f.detail}\nCode: {f.snippet}\nQNX API: {f.qnx_api_ref}\nFix: {f.suggested_fix}"
+                )
+            else:
+                out = ET.SubElement(tc, "system-out")
+                out.text = f"WARNING [{f.rule_id}] {f.file}:{f.line} {f.title}: {f.suggested_fix}"
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode")
+
+
+def image_check_to_sarif(report: ImageCheckReport) -> str:
+    """Serialize QNX 8.0 IFS/mkqnximage checker findings to SARIF 2.1.0 JSON."""
+    rules: list[dict[str, Any]] = []
+    rule_indices: dict[str, int] = {}
+    results: list[dict[str, Any]] = []
+    for f in report.findings:
+        if f.rule_id not in rule_indices:
+            rule_indices[f.rule_id] = len(rules)
+            rules.append(
+                {
+                    "id": f.rule_id,
+                    "shortDescription": {"text": f"QNX 8.0 Image Rule {f.rule_id}"},
+                    "fullDescription": {"text": f.qnx_ref},
+                    "help": {"text": f"QNX Ref: {f.qnx_ref}\nSuggested Fix: {f.suggested_fix}"},
+                    "defaultConfiguration": {"level": _sarif_level(f.severity)},
+                }
+            )
+        loc: dict[str, Any] = {
+            "physicalLocation": {
+                "artifactLocation": {"uri": _sarif_uri(f.file)},
+                "region": {"startLine": max(1, int(f.line))},
+            }
+        }
+        if f.snippet:
+            loc["physicalLocation"]["region"]["snippet"] = {"text": f.snippet}
+        results.append(
+            {
+                "ruleId": f.rule_id,
+                "ruleIndex": rule_indices[f.rule_id],
+                "level": _sarif_level(f.severity),
+                "message": {"text": f"{f.title} - {f.detail} (Fix: {f.suggested_fix})"},
+                "locations": [loc],
+            }
+        )
+    sarif = {
+        "$schema": SARIF_SCHEMA_URL,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "QNX-HAM Studio Image Checker",
+                        "version": __version__,
+                        "informationUri": "https://github.com/e2289450629/qnx-ham-studio",
+                        "rules": rules,
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2) + "\n"
+
+
+def image_check_to_junit_xml(report: ImageCheckReport) -> str:
+    """Serialize QNX 8.0 IFS/mkqnximage checker findings to JUnit XML."""
+    suite = ET.Element(
+        "testsuite",
+        attrib={
+            "name": f"qnx-ham-image:{report.target}",
+            "tests": str(max(1, len(report.findings))),
+            "failures": str(report.error_count),
+            "errors": "0",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    if not report.findings:
+        ET.SubElement(
+            suite,
+            "testcase",
+            attrib={"classname": report.target, "name": "QNXIMG001-QNXIMG006:all_rules"},
+        )
+    else:
+        for f in report.findings:
+            tc = ET.SubElement(
+                suite,
+                "testcase",
+                attrib={"classname": f.file, "name": f"{f.rule_id}:{f.file}:{f.line}"},
+            )
+            if f.severity == "ERROR":
+                fail = ET.SubElement(tc, "failure", attrib={"type": f.rule_id, "message": f.title})
+                fail.text = f"{f.detail}\nQNX Ref: {f.qnx_ref}\nFix: {f.suggested_fix}"
+            else:
+                out = ET.SubElement(tc, "system-out")
+                out.text = f"WARNING [{f.rule_id}] {f.title}: {f.suggested_fix}"
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode")
 
 
 def audit_to_junit_xml(report: AuditReport) -> str:

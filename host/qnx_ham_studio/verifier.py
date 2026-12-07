@@ -16,9 +16,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .auditor import audit_topology
 from .ham_inspector import ham_tree_to_topology_yaml
 from .qemu_bridge import QemuConfig, QnxQemuSession
 from .reports import proof_to_junit_xml, proof_to_markdown, write_sha256_manifest
+from .schema import load_topology_text
 
 
 def _wait_for_rm_change(session: QnxQemuSession, old_pid: int, timeout: float = 12.0) -> dict[str, Any]:
@@ -110,38 +112,37 @@ def run_full_proof_suite(
             "QNX 8.0.0 x86_64",
         )
 
-        # ---- PART A: Real Unguarded & FD-Leak Contrast Baselines (60 individual live trials) ----
+        # ---- PART A: Real Contrast Baselines (60 individual live trials across 4 distinct baseline modes) ----
         baseline_failures: dict[str, int] = {}
         baseline_samples: list[dict[str, Any]] = []
         session.bootstrap_stack(managed=False)
 
+        # Scenarios 1-3 Baseline: Unguarded RM + unguarded client (no HAM supervision)
         for sc_id in (
             "sigkill_resmgr",
             "sigsegv_resmgr",
             "heartbeat_deadlock",
-            "crash_loop_escalation",
-            "kill_ham_guardian",
         ):
             fail_count = 0
             last_st: dict[str, Any] = {}
             for _t in range(1, trials_per_scenario + 1):
                 st_b0 = session.reset_unguarded_pair()
-                if sc_id in ("sigkill_resmgr", "crash_loop_escalation", "kill_ham_guardian"):
-                    session.agent_cmd("INJECT_SIGKILL")
-                    time.sleep(0.8)
+                if sc_id in ("sigkill_resmgr", "sigsegv_resmgr"):
+                    cmd = "INJECT_SIGKILL" if sc_id == "sigkill_resmgr" else "INJECT_SIGSEGV"
+                    session.agent_cmd(cmd)
+                    # Wait for QNX dumper (SIGSEGV core dump) & unguarded client exit (bounded 4s)
+                    deadline = time.time() + 4.0
                     st_b1 = session.agent_cmd("STATUS")
-                    failed = (st_b1["sensor_rm"]["pid"] == 0) and (
-                        st_b1["ctrl_client"]["count"] == 0
-                        or (st_b1.get("client_status") or {}).get("crashed", False)
-                    )
-                elif sc_id == "sigsegv_resmgr":
-                    session.agent_cmd("INJECT_SIGSEGV")
-                    time.sleep(0.8)
-                    st_b1 = session.agent_cmd("STATUS")
-                    failed = (st_b1["sensor_rm"]["pid"] == 0) and (
-                        st_b1["ctrl_client"]["count"] == 0
-                        or (st_b1.get("client_status") or {}).get("crashed", False)
-                    )
+                    failed = False
+                    while time.time() < deadline:
+                        st_b1 = session.agent_cmd("STATUS")
+                        failed = (st_b1["sensor_rm"]["pid"] == 0) and (
+                            st_b1["ctrl_client"]["count"] == 0
+                            or (st_b1.get("client_status") or {}).get("crashed", False)
+                        )
+                        if failed:
+                            break
+                        time.sleep(0.25)
                 else:  # heartbeat_deadlock
                     hb_before = (st_b0.get("frame") or {}).get("hb", 0)
                     session.agent_cmd("INJECT_DEADLOCK")
@@ -157,7 +158,7 @@ def run_full_proof_suite(
                 last_st = st_b1
 
             print(
-                f"[baseline] {sc_id}: unguarded_failed={fail_count}/{trials_per_scenario} "
+                f"[baseline] {sc_id} (no_ham): failed={fail_count}/{trials_per_scenario} "
                 f"(rm_pid={last_st['sensor_rm']['pid']})",
                 flush=True,
             )
@@ -174,6 +175,92 @@ def run_full_proof_suite(
                     "ham_present": last_st["proc_ham"],
                 }
             )
+
+        # Scenario 4 Baseline: Unbounded restart budget (-m 50) crash-loop that NEVER converges to SAFE_FALLBACK
+        session.bootstrap_stack(managed=True, max_restarts=50)
+        st_loop = _wait_for_rm_change(session, 0, timeout=10.0)
+        loop_fail_count = 0
+        for _t in range(1, trials_per_scenario + 1):
+            p1 = st_loop["sensor_rm"]["pid"]
+            session.agent_cmd("INJECT_SIGKILL")
+            st_loop = _wait_for_rm_change(session, p1, timeout=10.0)
+            p2 = st_loop["sensor_rm"]["pid"]
+            session.agent_cmd("INJECT_SIGKILL")
+            st_loop = _wait_for_rm_change(session, p2, timeout=10.0)
+            frame_l = st_loop.get("frame") or {}
+            # Failure criterion: unbounded budget keeps crash-looping PRIMARY instead of converging to SAFE_FALLBACK
+            if st_loop["fallback_ctl"]["pid"] == 0 and frame_l.get("mode") == "PRIMARY" and st_loop["sensor_rm"]["pid"] > 0:
+                loop_fail_count += 1
+        print(
+            f"[baseline] crash_loop_escalation (unbounded -m 50): never_converged={loop_fail_count}/{trials_per_scenario} "
+            f"(fallback_pid={st_loop['fallback_ctl']['pid']}, gen={(st_loop.get('frame') or {}).get('gen', 0)})",
+            flush=True,
+        )
+        baseline_failures["crash_loop_escalation"] = loop_fail_count
+        baseline_samples.append(
+            {
+                "scenario": "crash_loop_escalation",
+                "baseline_type": "unbounded_restart_loop_m50",
+                "trials_executed": trials_per_scenario,
+                "unguarded_failed_count": loop_fail_count,
+                "unguarded_failed": (loop_fail_count == trials_per_scenario),
+                "fallback_pid_after": st_loop["fallback_ctl"]["pid"],
+                "converged_to_fallback": (st_loop["fallback_ctl"]["pid"] > 0),
+                "final_generation": (st_loop.get("frame") or {}).get("gen", 0),
+            }
+        )
+
+        # Scenario 5 Baseline: Single-process supervisor WITHOUT Guardian mirroring -> killing supervisor permanently kills recovery
+        session.bootstrap_stack(managed=False)
+        sup_fail_count = 0
+        last_sup_st: dict[str, Any] = {}
+        for _t in range(1, trials_per_scenario + 1):
+            session.reset_unguarded_pair()
+            session.sh(
+                "rm -f /tmp/naive_sup.pid; "
+                "sh -c 'echo $$ > /tmp/naive_sup.pid; while true; do "
+                "if [ ! -e /dev/aegis/telemetry ]; then /system/bin/aegis_sensor_rm -U -F -p /dev/aegis/telemetry -i 1000 >/tmp/rm.log 2>&1 & fi; "
+                "sleep 1; done' >/dev/null 2>&1 & sleep 0.5; "
+                "kill -9 $(cat /tmp/naive_sup.pid) 2>/dev/null; rm -f /tmp/naive_sup.pid; sleep 0.3"
+            )
+            session.agent_cmd("INJECT_SIGKILL")
+            deadline = time.time() + 4.0
+            st_sup = session.agent_cmd("STATUS")
+            failed = False
+            while time.time() < deadline:
+                st_sup = session.agent_cmd("STATUS")
+                failed = (
+                    not st_sup.get("proc_ham", False)
+                    and st_sup["sensor_rm"]["pid"] == 0
+                    and (
+                        st_sup["ctrl_client"]["count"] == 0
+                        or (st_sup.get("client_status") or {}).get("crashed", False)
+                    )
+                )
+                if failed:
+                    break
+                time.sleep(0.25)
+            if failed:
+                sup_fail_count += 1
+            last_sup_st = st_sup
+        print(
+            f"[baseline] kill_ham_guardian (no_guardian_supervisor): permanent_loss={sup_fail_count}/{trials_per_scenario} "
+            f"(rm_pid={last_sup_st['sensor_rm']['pid']})",
+            flush=True,
+        )
+        baseline_failures["kill_ham_guardian"] = sup_fail_count
+        baseline_samples.append(
+            {
+                "scenario": "kill_ham_guardian",
+                "baseline_type": "single_supervisor_no_guardian",
+                "trials_executed": trials_per_scenario,
+                "unguarded_failed_count": sup_fail_count,
+                "unguarded_failed": (sup_fail_count == trials_per_scenario),
+                "rm_pid_after": last_sup_st["sensor_rm"]["pid"],
+                "client_crashed": (last_sup_st.get("client_status") or {}).get("crashed", True),
+                "ham_present": last_sup_st.get("proc_ham", False),
+            }
+        )
 
         # Scenario 6 Baseline: REAL naive open() without close/dup2 (-L) proving FD leak growth via ConnectServerInfo()
         session.bootstrap_stack(managed=True, max_restarts=50)
@@ -463,10 +550,51 @@ def run_full_proof_suite(
 
         cli_after_3 = st.get("client_status") or {}
         security_checks["pulse_delivery_verified"] = cli_after_3.get("pulse_rx_count", 0) >= trials_per_scenario * 3
+        security_checks["pulse_wakeup_verified"] = cli_after_3.get("pulse_wakeup_count", 0) >= trials_per_scenario
         security_checks["recovery_cb_gain_synced"] = (
             cli_after_3.get("recovery_cb_count", 0) >= trials_per_scenario * 3
             and (st.get("frame") or {}).get("config_gain") == 250
         )
+
+        # Verify ham_condition_state() (CONDSTATE) + ham_condition_raise() (CONDRAISE) true microkernel loop
+        raise_resp = session.agent_cmd("INJECT_RAISE_FAULT")
+        time.sleep(0.8)
+        st_after_raise = session.agent_cmd("STATUS")
+        cli_raise = st_after_raise.get("client_status") or {}
+        ham_log_raise = session.sh_clean("tail -n 30 /tmp/ham.log 2>/dev/null")
+        security_checks["condstate_raise_verified"] = (
+            raise_resp.get("ok") is True
+            and cli_raise.get("state_pulse_count", 0) >= 1
+            and cli_raise.get("raise_pulse_count", 0) >= 1
+            and "CONDSTATE HEALTHY->DEGRADED" in ham_log_raise
+            and "CONDRAISE internal sensor drift" in ham_log_raise
+        )
+        print(
+            f"[condstate+raise] ok={security_checks['condstate_raise_verified']} "
+            f"state_pulses={cli_raise.get('state_pulse_count', 0)} raise_pulses={cli_raise.get('raise_pulse_count', 0)} "
+            f"wakeups={cli_raise.get('pulse_wakeup_count', 0)}",
+            flush=True,
+        )
+
+        # Verify generic KILL_ENTITY <entity_name> (zero hardcoding to aegis_*) + traversal rejection
+        bad_kill = session.agent_cmd("KILL_ENTITY ../etc")
+        old_rm_for_ke = st_after_raise["sensor_rm"]["pid"]
+        ke_resp = session.agent_cmd("KILL_ENTITY aegis_sensor_rm")
+        st_after_ke = _wait_for_rm_change(session, old_rm_for_ke, timeout=10.0)
+        security_checks["kill_entity_verified"] = (
+            bad_kill.get("ok") is False
+            and bad_kill.get("error") == "invalid_entity_name"
+            and ke_resp.get("ok") is True
+            and ke_resp.get("target_pid") == old_rm_for_ke
+            and st_after_ke["sensor_rm"]["pid"] > 0
+            and st_after_ke["sensor_rm"]["pid"] != old_rm_for_ke
+        )
+        print(
+            f"[kill-entity] ok={security_checks['kill_entity_verified']} "
+            f"killed={old_rm_for_ke} -> respawned={st_after_ke['sensor_rm']['pid']}",
+            flush=True,
+        )
+        st = st_after_ke
 
         # 4. Sliding-Window Crash-Loop Escalation to SAFE_FALLBACK (10 trials + window-expiry check)
         all_target_events.extend(session.read_events())
@@ -495,6 +623,7 @@ def run_full_proof_suite(
         )
         security_checks["sliding_window_verified"] = sliding_window_expired_ok
         print(f"[sliding-window] expired_stayed_primary={sliding_window_expired_ok}", flush=True)
+        all_target_events.extend(session.read_events())
 
         # Clean managed bootstrap for all 10 crash_loop_escalation trials (-m 1 -w 30)
         session.bootstrap_stack(managed=True, max_restarts=1)
@@ -673,6 +802,136 @@ def run_full_proof_suite(
         ham_log_tail = "\n\n".join(ham_log_sections) + "\n"
         target_events = all_target_events
 
+        # ---- PART C: End-to-End Generated Multi-Entity ADAS 2-RM Proof on Live QNX 8.0 QEMU ----
+        session.sh(
+            "/system/bin/hamctrl -stop 2>/dev/null; sleep 0.4; "
+            "slay -f aegis_ctrl_client aegis_sensor_rm aegis_fallback_ctl "
+            "radar_sensor_rm brake_actuator_rm radar_safe_hold brake_safe_stop "
+            "adas_fusion_planner brake_safety_monitor ham 2>/dev/null; "
+            "rm -f /tmp/radar_sensor_rm_window_state.txt /tmp/brake_actuator_rm_window_state.txt "
+            "/tmp/adas_fusion_planner_status.json /tmp/brake_safety_monitor_status.json /tmp/ham_multi.log; "
+            "/system/bin/ham -vv -f /tmp/ham_multi.log >/dev/null 2>&1 & sleep 1.2; "
+            "/system/bin/radar_sensor_rm >/tmp/radar_rm.log 2>&1 & "
+            "/system/bin/brake_actuator_rm >/tmp/brake_rm.log 2>&1 & sleep 1.4; "
+            "/system/bin/adas_fusion_planner >/tmp/adas_cli.log 2>&1 & "
+            "/system/bin/brake_safety_monitor >/tmp/brake_cli.log 2>&1 & sleep 1.4"
+        )
+
+        def _find_ent_pid(tree_obj: dict[str, Any], name: str) -> int:
+            for e in tree_obj.get("entities", []):
+                if e.get("name") == name:
+                    return int(e.get("pid") or 0)
+            return 0
+
+        def _read_remote_json(path: str) -> dict[str, Any]:
+            raw_j = session.sh_clean(f"cat {path} 2>/dev/null")
+            for line in raw_j.splitlines():
+                s = line.strip()
+                if s.startswith("{") and s.endswith("}"):
+                    try:
+                        return json.loads(s)
+                    except json.JSONDecodeError:
+                        pass
+            return {}
+
+        multi_tree_before = session.agent_cmd("INSPECT_HAM")
+        deadline_m = time.time() + 8.0
+        while time.time() < deadline_m and (
+            int(multi_tree_before.get("entity_count", 0)) < 2
+            or _find_ent_pid(multi_tree_before, "radar_sensor_rm") <= 0
+            or _find_ent_pid(multi_tree_before, "brake_actuator_rm") <= 0
+        ):
+            time.sleep(0.4)
+            multi_tree_before = session.agent_cmd("INSPECT_HAM")
+
+        radar_pid_before = _find_ent_pid(multi_tree_before, "radar_sensor_rm")
+        brake_pid_before = _find_ent_pid(multi_tree_before, "brake_actuator_rm")
+        adas_cli_before = _read_remote_json("/tmp/adas_fusion_planner_status.json")
+        brake_cli_before = _read_remote_json("/tmp/brake_safety_monitor_status.json")
+
+        # Reverse-export discovered 2-RM /proc/ham tree to YAML and validate with 12-rule auditor
+        exported_2rm_yaml = ham_tree_to_topology_yaml(multi_tree_before, name="discovered-adas-multi-rm")
+        exported_2rm_spec = load_topology_text(exported_2rm_yaml)
+        exported_2rm_audit = audit_topology(exported_2rm_spec, exported_2rm_yaml)
+
+        # Inject generic KILL_ENTITY on radar_sensor_rm only; brake_actuator_rm must stay 100% untouched!
+        kill_radar_resp = session.agent_cmd("KILL_ENTITY radar_sensor_rm")
+        multi_tree_after = multi_tree_before
+        radar_pid_after = 0
+        deadline_r = time.time() + 10.0
+        while time.time() < deadline_r:
+            time.sleep(0.4)
+            multi_tree_after = session.agent_cmd("INSPECT_HAM")
+            radar_pid_after = _find_ent_pid(multi_tree_after, "radar_sensor_rm")
+            if radar_pid_after > 0 and radar_pid_after != radar_pid_before:
+                break
+        time.sleep(1.2)
+        brake_pid_after = _find_ent_pid(multi_tree_after, "brake_actuator_rm")
+        adas_cli_after = _read_remote_json("/tmp/adas_fusion_planner_status.json")
+        brake_cli_after = _read_remote_json("/tmp/brake_safety_monitor_status.json")
+
+        multi_rm_ok = (
+            int(multi_tree_before.get("entity_count", 0)) == 2
+            and int(multi_tree_after.get("entity_count", 0)) == 2
+            and kill_radar_resp.get("ok") is True
+            and kill_radar_resp.get("target_pid") == radar_pid_before
+            and radar_pid_before > 0
+            and radar_pid_after > 0
+            and radar_pid_after != radar_pid_before
+            and brake_pid_before > 0
+            and brake_pid_after == brake_pid_before
+            and adas_cli_after.get("fd_preserved") is True
+            and int(adas_cli_after.get("reopen_count", 0)) >= 1
+            and int(adas_cli_after.get("recovery_cb_count", 0)) >= 1
+            and brake_cli_after.get("fd_preserved") is True
+            and int(brake_cli_after.get("reopen_count", 0)) == 0
+            and int(brake_cli_after.get("ok_frames", 0)) > int(brake_cli_before.get("ok_frames", 0))
+            and exported_2rm_audit.passed is True
+            and exported_2rm_audit.error_count == 0
+            and sum(1 for e in exported_2rm_spec.entities if e.kind == "resource_manager") == 2
+        )
+        security_checks["multi_rm_verified"] = multi_rm_ok
+        multi_rm_proof: dict[str, Any] = {
+            "topology": "adas-multi-rm-ha",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "target": f"{qnx_uname} (QEMU x86_64)",
+            "passed": multi_rm_ok,
+            "entity_count_before": int(multi_tree_before.get("entity_count", 0)),
+            "entity_count_after": int(multi_tree_after.get("entity_count", 0)),
+            "ham_pid": multi_tree_before.get("ham_pid", 0),
+            "guardian_pid": multi_tree_before.get("guardian_pid", 0),
+            "kill_entity_response": kill_radar_resp,
+            "radar_sensor_rm": {
+                "pid_before": radar_pid_before,
+                "pid_after": radar_pid_after,
+                "self_healed": (radar_pid_after > 0 and radar_pid_after != radar_pid_before),
+                "client_before": adas_cli_before,
+                "client_after": adas_cli_after,
+            },
+            "brake_actuator_rm": {
+                "pid_before": brake_pid_before,
+                "pid_after": brake_pid_after,
+                "unaffected": (brake_pid_before > 0 and brake_pid_after == brake_pid_before),
+                "client_before": brake_cli_before,
+                "client_after": brake_cli_after,
+            },
+            "reverse_discovered_audit": {
+                "passed": exported_2rm_audit.passed,
+                "error_count": exported_2rm_audit.error_count,
+                "warning_count": exported_2rm_audit.warning_count,
+                "entity_count": len(exported_2rm_spec.entities),
+                "client_count": len(exported_2rm_spec.clients),
+            },
+            "exported_yaml": exported_2rm_yaml,
+            "proc_ham_tree_after": multi_tree_after,
+        }
+        print(
+            f"[multi-rm-proof] passed={multi_rm_ok} radar={radar_pid_before}->{radar_pid_after} "
+            f"brake={brake_pid_before}=={brake_pid_after} adas_reopens={adas_cli_after.get('reopen_count')} "
+            f"brake_reopens={brake_cli_after.get('reopen_count')} entities={multi_tree_after.get('entity_count')}",
+            flush=True,
+        )
+
         summary: dict[str, Any] = {
             "topology": "aegis-telemetry-ha",
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -695,6 +954,7 @@ def run_full_proof_suite(
 
         (root / "proof_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "ham_tree.json").write_text(json.dumps(ham_tree, indent=2) + "\n", encoding="utf-8", newline="\n")
+        (root / "multi_rm_proof.json").write_text(json.dumps(multi_rm_proof, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "recorded_timeline.json").write_text(json.dumps(timeline_events, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "target_events.jsonl").write_text(
             "\n".join(json.dumps(e) for e in target_events) + "\n", encoding="utf-8", newline="\n"

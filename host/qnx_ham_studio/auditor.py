@@ -106,7 +106,9 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
     fallback_candidates = [e.id for e in spec.entities if e.kind == "fallback"]
     claimed_fallbacks: set[str] = set()
     seen_ids: set[str] = set()
+    seen_names: set[str] = set()
     used_repaired_ids: set[str] = set()
+    used_repaired_names: set[str] = set()
 
     def _pick_fallback(desired_mount: str | None) -> str | None:
         if not fallback_candidates:
@@ -151,6 +153,41 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         seen_ids.add(ent.id)
         used_repaired_ids.add(rep_ent["id"])
 
+        if ent.name in seen_names and rep_ent["name"] in used_repaired_names:
+            suffix = f"_{idx}"
+            new_name = f"{ent.name[: max(1, 64 - len(suffix))]}{suffix}"
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM005",
+                    severity="ERROR",
+                    path=f"{epath}.name",
+                    title="Duplicate HAM entity name in /proc/ham namespace",
+                    detail=f"HAM indexes entities by name; duplicate entity name '{ent.name}' causes EEXIST collisions.",
+                    qnx_api_ref="ham_attach() / ham_attach_self()",
+                    suggested_fix=f"Rename duplicate entity name to '{new_name}'.",
+                )
+            )
+            rep_ent["name"] = new_name
+        seen_names.add(ent.name)
+        used_repaired_names.add(rep_ent["name"])
+
+        if not ent.self_attach and ent.heartbeat.enabled:
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM002",
+                    severity="ERROR",
+                    path=f"{epath}.heartbeat.enabled",
+                    title="External black-box entity (self_attach: false) cannot emit ham_heartbeat()",
+                    detail=(
+                        f"Entity '{ent.id}' sets self_attach: false with heartbeat.enabled: true. "
+                        "On QNX OS 8.0, ham_heartbeat() requires the process itself to call ham_attach_self()."
+                    ),
+                    qnx_api_ref="ham_attach() vs ham_attach_self() / ham_heartbeat()",
+                    suggested_fix="Set heartbeat.enabled: false for external black-box binaries, or set self_attach: true.",
+                )
+            )
+            rep_ent["heartbeat"]["enabled"] = False
+
         # HAM005: Resource Manager mount_path validation
         if ent.kind == "resource_manager":
             if not ent.mount_path or not ent.mount_path.startswith("/dev/"):
@@ -172,8 +209,8 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 )
                 rep_ent["mount_path"] = fixed_mount
 
-        # HAM010: Critical resource manager missing heartbeat
-        if ent.kind == "resource_manager" and not ent.heartbeat.enabled:
+        # HAM010: Critical self-attaching resource manager missing heartbeat
+        if ent.kind == "resource_manager" and ent.self_attach and not ent.heartbeat.enabled:
             findings.append(
                 AuditFinding(
                     rule_id="HAM010",
