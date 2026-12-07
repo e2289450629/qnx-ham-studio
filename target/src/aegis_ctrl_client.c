@@ -11,6 +11,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,19 @@ static void handle_sig(int sig) {
     g_running = 0;
 }
 
+static int parse_int_range(const char *s, int min_v, int max_v, int fallback) {
+    if (s == NULL || *s == '\0') {
+        return fallback;
+    }
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || end == s || *end != '\0' || v < min_v || v > max_v) {
+        return fallback;
+    }
+    return (int)v;
+}
+
 static void write_status(
     const char *status_path,
     int orig_fd,
@@ -41,9 +55,18 @@ static void write_status(
     int crashed
 ) {
     char tmp_path[300];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", status_path);
-    FILE *fp = fopen(tmp_path, "w");
+    int n = snprintf(tmp_path, sizeof(tmp_path), "%s.%d.tmp", status_path, (int)getpid());
+    if (n < 0 || n >= (int)sizeof(tmp_path)) {
+        return;
+    }
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return;
+    }
+    FILE *fp = fdopen(fd, "w");
     if (fp == NULL) {
+        close(fd);
+        unlink(tmp_path);
         return;
     }
     fprintf(
@@ -54,7 +77,7 @@ static void write_status(
         (int)getpid(),
         orig_fd,
         cur_fd,
-        (orig_fd == cur_fd) ? "true" : "false",
+        (orig_fd >= 0 && orig_fd == cur_fd) ? "true" : "false",
         (unsigned)ok_frames,
         (unsigned)reopens,
         (unsigned)failures,
@@ -87,16 +110,16 @@ int main(int argc, char **argv) {
                 snprintf(status_path, sizeof(status_path), "%s", optarg);
                 break;
             case 'r':
-                retries = atoi(optarg);
+                retries = parse_int_range(optarg, 1, 100, 16);
                 break;
             case 'b':
-                backoff_ms = atoi(optarg);
+                backoff_ms = parse_int_range(optarg, 10, 10000, 250);
                 break;
             case 't':
-                poll_ms = atoi(optarg);
+                poll_ms = parse_int_range(optarg, 20, 10000, 200);
                 break;
             case 'n':
-                max_iters = atoi(optarg);
+                max_iters = parse_int_range(optarg, 0, INT_MAX, 0);
                 break;
             case 'U':
                 enable_recovery = 0;
@@ -106,8 +129,13 @@ int main(int argc, char **argv) {
         }
     }
 
-    signal(SIGTERM, handle_sig);
-    signal(SIGINT, handle_sig);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sig;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
 
     qnx_ha_conn_t conn;
     int fd = qnx_ha_open(&conn, mount_path, O_RDONLY, enable_recovery, retries, backoff_ms);
@@ -174,7 +202,7 @@ int main(int argc, char **argv) {
         }
         last_pid = frame.server_pid;
         write_status(status_path, orig_fd, conn.fd, ok_frames, conn.reopen_count, conn.fail_count, &frame, 0);
-        usleep((useconds_t)poll_ms * 1000U);
+        usleep((useconds_t)((uint64_t)poll_ms * 1000ULL));
     }
 
     qnx_ha_close(&conn);

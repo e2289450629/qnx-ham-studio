@@ -33,12 +33,31 @@ typedef struct qnx_ha_conn {
 static inline int qnx_ha_is_recoverable_errno(int err) {
     /*
      * On QNX OS 8.0, when a Resource Manager dies mid-MsgSend or tears down its
-     * channel during HAM restart/escalation, devctl() can return EBADF, ESRCH,
-     * EPIPE, EIO, ENOENT, ENXIO, ESTALE, ECONNRESET, ECONNABORTED, ENOTCONN,
-     * EINTR, EAGAIN, ENOSYS, or EHOSTDOWN. Treat all server/channel failures as
-     * recoverable when HA recovery is enabled.
+     * channel during HAM restart/escalation, devctl() can return one of these
+     * server/channel failure codes. Non-channel programming/permission errors
+     * (EINVAL, ENOTTY, EACCES, EPERM, EFAULT, ENOMEM) are NOT masked as retries.
      */
-    return (err != EOK && err != EFAULT);
+    switch (err) {
+        case EBADF:
+        case ESRCH:
+        case EPIPE:
+        case EIO:
+        case ENOENT:
+        case ENXIO:
+        case ESTALE:
+        case ECONNRESET:
+        case ECONNABORTED:
+        case ENOTCONN:
+        case EINTR:
+        case EAGAIN:
+        case ENOSYS:
+        case EHOSTDOWN:
+        case ETIMEDOUT:
+        case ECANCELED:
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 static inline int qnx_ha_open(
@@ -49,16 +68,19 @@ static inline int qnx_ha_open(
     int max_retries,
     int backoff_ms
 ) {
-    if (conn == NULL || path == NULL) {
+    if (conn == NULL || path == NULL || path[0] != '/') {
         errno = EINVAL;
         return -1;
     }
     memset(conn, 0, sizeof(*conn));
-    snprintf(conn->path, sizeof(conn->path), "%s", path);
+    if (snprintf(conn->path, sizeof(conn->path), "%s", path) >= (int)sizeof(conn->path)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
     conn->oflag = oflag;
     conn->enable_recovery = enable_recovery;
-    conn->max_retries = max_retries > 0 ? max_retries : 1;
-    conn->backoff_ms = backoff_ms > 0 ? backoff_ms : 200;
+    conn->max_retries = (max_retries > 0 && max_retries <= 100) ? max_retries : 1;
+    conn->backoff_ms = (backoff_ms >= 10 && backoff_ms <= 10000) ? backoff_ms : 200;
 
     int fd = open(path, oflag);
     if (fd < 0 && enable_recovery) {
@@ -100,7 +122,6 @@ static inline int qnx_ha_reopen(qnx_ha_conn_t *conn) {
         }
         usleep((useconds_t)conn->backoff_ms * 1000U);
     }
-    conn->fail_count++;
     return -1;
 }
 
@@ -115,6 +136,9 @@ static inline int qnx_ha_devctl(
     if (recovered_out != NULL) {
         *recovered_out = 0;
     }
+    if (conn == NULL || conn->fd < 0) {
+        return EBADF;
+    }
     int rc = devctl(conn->fd, dcmd, data_ptr, n_bytes, dev_info_ptr);
     if (rc == EOK) {
         return EOK;
@@ -128,6 +152,7 @@ static inline int qnx_ha_devctl(
     for (int round = 0; round < 4; ++round) {
         int attempts = qnx_ha_reopen(conn);
         if (attempts < 0) {
+            conn->fail_count++;
             return rc;
         }
         total_attempts += attempts;
@@ -137,6 +162,9 @@ static inline int qnx_ha_devctl(
                 *recovered_out = total_attempts;
             }
             return EOK;
+        }
+        if (!qnx_ha_is_recoverable_errno(rc)) {
+            break;
         }
         usleep((useconds_t)conn->backoff_ms * 1000U);
     }

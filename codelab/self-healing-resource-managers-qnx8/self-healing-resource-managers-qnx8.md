@@ -178,14 +178,14 @@ Inside your QNX 8.0 QEMU serial shell, launch HAM (with automatic Guardian mirro
 ```sh
 /system/bin/ham -vv -f /tmp/ham.log >/dev/null 2>&1 &
 sleep 1
-/system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 2 -f /system/bin/aegis_fallback_ctl >/tmp/rm.log 2>&1 &
+/system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 2 -f /system/bin/aegis_fallback_ctl >/tmp/rm.log 2>&1 &
 sleep 1
 /system/bin/aegis_ctrl_client -p /dev/aegis/telemetry -r 25 -b 250 -t 200 >/tmp/client.log 2>&1 &
 /system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 &
 ```
 
 > aside positive
-> **Tip:** Always pass `-f /tmp/ham.log` to `/system/bin/ham` so daemonized HAM and Guardian promotion events write cleanly to disk. To shut HAM and its Guardian down cleanly later, run `/system/bin/hamctrl -stop`.
+> **Tip:** Pass `-F` to `aegis_sensor_rm` to explicitly opt in to chaos fault-injection `devctl()` commands (disabled by default for security; verified via `ConnectClientInfoExt()`), and always pass `-f /tmp/ham.log` to `/system/bin/ham`. When connecting remotely over TCP for chaos injection, pass `-k <token>` (or `QNX_HAM_AGENT_TOKEN`) to `ham_studio_agent`. To shut HAM and its Guardian down cleanly later, run `/system/bin/hamctrl -stop`.
 
 Inspect live microkernel state via `DCMD_PROC_INFO` and `ConnectServerInfo()`:
 

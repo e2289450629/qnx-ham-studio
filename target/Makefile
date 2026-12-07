@@ -4,7 +4,10 @@
 
 QCC ?= qcc
 ARCH ?= gcc_ntox86_64
-CFLAGS ?= -V$(ARCH) -Wall -Wextra -O2 -std=gnu11 -Itarget/include -Iinclude
+HARDEN_CFLAGS ?= -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -Wformat -Wformat-security
+HARDEN_LDFLAGS ?= -pie -Wl,-z,relro,-z,now
+CFLAGS ?= -V$(ARCH) -Wall -Wextra -O2 -std=gnu11 $(HARDEN_CFLAGS) -Itarget/include -Iinclude
+LDFLAGS ?= $(HARDEN_LDFLAGS)
 OUT_DIR ?= build/$(ARCH)
 
 BINS = $(OUT_DIR)/aegis_sensor_rm $(OUT_DIR)/aegis_fallback_ctl $(OUT_DIR)/aegis_ctrl_client $(OUT_DIR)/ham_studio_agent
@@ -15,16 +18,16 @@ $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
 $(OUT_DIR)/aegis_sensor_rm: src/aegis_sensor_rm.c include/aegis_proto.h
-	$(QCC) $(CFLAGS) -o $@ src/aegis_sensor_rm.c -lham
+	$(QCC) $(CFLAGS) -o $@ src/aegis_sensor_rm.c $(LDFLAGS) -lham
 
 $(OUT_DIR)/aegis_fallback_ctl: src/aegis_fallback_ctl.c include/aegis_proto.h
-	$(QCC) $(CFLAGS) -o $@ src/aegis_fallback_ctl.c
+	$(QCC) $(CFLAGS) -o $@ src/aegis_fallback_ctl.c $(LDFLAGS)
 
 $(OUT_DIR)/aegis_ctrl_client: src/aegis_ctrl_client.c include/aegis_proto.h include/qnx_ha_client.h
-	$(QCC) $(CFLAGS) -o $@ src/aegis_ctrl_client.c
+	$(QCC) $(CFLAGS) -o $@ src/aegis_ctrl_client.c $(LDFLAGS)
 
 $(OUT_DIR)/ham_studio_agent: src/ham_studio_agent.c include/aegis_proto.h
-	$(QCC) $(CFLAGS) -o $@ src/ham_studio_agent.c -lham -lsocket
+	$(QCC) $(CFLAGS) -o $@ src/ham_studio_agent.c $(LDFLAGS) -lham -lsocket
 
 clean:
 	rm -rf build

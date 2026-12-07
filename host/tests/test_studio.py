@@ -1,4 +1,4 @@
-"""Unit and integration tests for QNX-HAM Studio host tools."""
+"""Comprehensive functional, security hardening, SEO/GEO, A2A, and MCP tests for QNX-HAM Studio."""
 
 from __future__ import annotations
 
@@ -8,11 +8,23 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from qnx_ham_studio.ai_advisor import explain_audit_report, synthesize_topology_from_prompt
+import pytest
+
+from qnx_ham_studio.ai_advisor import (
+    explain_audit_report,
+    synthesize_topology_from_prompt,
+    validate_llm_base_url,
+)
 from qnx_ham_studio.auditor import audit_topology
 from qnx_ham_studio.cli import main as cli_main
 from qnx_ham_studio.codegen import write_scaffold
-from qnx_ham_studio.reports import audit_to_junit_xml, proof_to_junit_xml, proof_to_markdown, write_sha256_manifest
+from qnx_ham_studio.reports import (
+    audit_to_junit_xml,
+    proof_to_junit_xml,
+    proof_to_markdown,
+    verify_sha256_manifest,
+    write_sha256_manifest,
+)
 from qnx_ham_studio.schema import load_topology, load_topology_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -50,14 +62,133 @@ def test_flawed_topology_catches_spof_and_auto_repairs_to_clean_pass() -> None:
 
     assert "---" in report.unified_diff and "+++" in report.unified_diff
 
-    # Re-auditing the auto-repaired YAML must pass with 0 blocking errors.
+    # Re-auditing the auto-repaired YAML must pass with 0 errors and 0 warnings.
     repaired_spec = load_topology_text(report.repaired_yaml)
     repaired_report = audit_topology(repaired_spec, report.repaired_yaml)
     assert repaired_report.passed is True
     assert repaired_report.error_count == 0
+    assert repaired_report.warning_count == 0
 
 
-def test_codegen_emits_valid_qnx_c11_and_makefile(tmp_path: Path) -> None:
+def test_auditor_catches_empty_entities_duplicate_ids_and_missing_recovery() -> None:
+    empty_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: empty-topo
+ham:
+  binary: /system/bin/ham
+  guardian: true
+entities: []
+clients: []
+"""
+    rep_empty = audit_topology(load_topology_text(empty_yaml), empty_yaml)
+    assert rep_empty.passed is False
+    assert any(f.rule_id == "HAM005" for f in rep_empty.findings)
+
+    dup_and_no_rec_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: dup-topo
+ham:
+  binary: /system/bin/ham
+  guardian: true
+entities:
+  - id: sensor_rm
+    name: sensor_rm
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry
+    binary: /system/bin/aegis_sensor_rm
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery: {}
+  - id: sensor_rm
+    name: sensor_rm
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry2
+    binary: /system/bin/aegis_sensor_rm
+    heartbeat:
+      enabled: true
+      interval_ms: 1000
+      low_missed: 1
+      high_missed: 2
+    recovery: {}
+  - id: safe_fb
+    name: safe_fb
+    kind: fallback
+    mount_path: /dev/aegis/telemetry
+    binary: /system/bin/aegis_fallback_ctl
+"""
+    rep = audit_topology(load_topology_text(dup_and_no_rec_yaml), dup_and_no_rec_yaml)
+    rule_ids = {f.rule_id for f in rep.findings}
+    assert "HAM005" in rule_ids  # duplicate id
+    assert "HAM007" in rule_ids  # missing on_abnormal_death
+    # Auto-repaired YAML must have unique IDs and pass with 0 errors
+    repaired_spec = load_topology_text(rep.repaired_yaml)
+    assert len({e.id for e in repaired_spec.entities}) == len(repaired_spec.entities)
+    repaired_rep = audit_topology(repaired_spec, rep.repaired_yaml)
+    assert repaired_rep.passed is True
+
+
+def test_schema_blocks_path_traversal_injection_and_yaml_bombs() -> None:
+    traversal_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: evil-topo
+entities:
+  - id: "../../evil"
+    name: evil
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry
+    binary: /system/bin/aegis_sensor_rm
+"""
+    with pytest.raises(Exception):
+        load_topology_text(traversal_yaml)
+
+    shell_inj_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: inj-topo
+entities:
+  - id: sensor_rm
+    name: sensor_rm
+    kind: resource_manager
+    mount_path: /dev/aegis/telemetry
+    binary: /system/bin/aegis_sensor_rm
+    args: ["; rm -rf /"]
+"""
+    with pytest.raises(Exception):
+        load_topology_text(shell_inj_yaml)
+
+    alias_bomb_yaml = """
+apiVersion: qnx-ham-studio/v1
+metadata:
+  name: &a bomb-topo
+  description: *a
+"""
+    with pytest.raises(ValueError, match="anchors/aliases"):
+        load_topology_text(alias_bomb_yaml)
+
+    with pytest.raises(ValueError, match="maximum size"):
+        load_topology_text("a: " + ("x" * 140_000))
+
+
+def test_ssrf_llm_base_url_validation() -> None:
+    assert validate_llm_base_url("https://api.openai.com/v1/chat/completions").startswith("https://")
+    assert validate_llm_base_url("http://127.0.0.1:11434/v1/chat/completions").startswith("http://127.0.0.1")
+    for bad in (
+        "file:///etc/passwd",
+        "http://example.com/v1/chat/completions",
+        "https://169.254.169.254/latest/meta-data/",
+        "ftp://evil.local/payload",
+    ):
+        with pytest.raises(ValueError):
+            validate_llm_base_url(bad)
+
+
+def test_codegen_emits_hardened_qnx_c11_and_makefile(tmp_path: Path) -> None:
     topo = REPO_ROOT / "topologies" / "telemetry-ha.yaml"
     spec = load_topology(topo)
     written = write_scaffold(spec, tmp_path)
@@ -75,6 +206,10 @@ def test_codegen_emits_valid_qnx_c11_and_makefile(tmp_path: Path) -> None:
     assert "ham_heartbeat()" in rm_src
     assert "CONDHBEATMISSEDHIGH" in rm_src
     assert "resmgr_attach(" in rm_src
+    assert "MsgReply(" in rm_src
+    assert "procmgr_ability(" in rm_src
+    assert "HAM_FALLBACK_BINARY" in rm_src
+    assert "HAM_MAX_RESTARTS" in rm_src
 
     client_src = written["aegis_ctrl_client.c"].read_text(encoding="utf-8")
     assert "qnx_ha_reopen_fd(" in client_src
@@ -82,6 +217,8 @@ def test_codegen_emits_valid_qnx_c11_and_makefile(tmp_path: Path) -> None:
 
     makefile = written["Makefile"].read_text(encoding="utf-8")
     assert "-lham" in makefile
+    assert "-fstack-protector-strong" in makefile
+    assert "-Wl,-z,relro,-z,now" in makefile
 
 
 def test_offline_advisor_synthesizes_clean_domain_topologies() -> None:
@@ -94,9 +231,11 @@ def test_offline_advisor_synthesizes_clean_domain_topologies() -> None:
         assert res["audit"]["passed"] is True
         assert res["audit"]["error_count"] == 0
         assert expected_mount in res["yaml"]
+        assert "--safe-mode" not in res["yaml"]
+        assert "/system/bin/ham" in res["yaml"]
 
 
-def test_junit_markdown_and_sha256_reports(tmp_path: Path) -> None:
+def test_junit_markdown_and_sha256_tamper_detection(tmp_path: Path) -> None:
     topo = REPO_ROOT / "topologies" / "degraded-spof-bad.yaml"
     report = audit_topology(load_topology(topo), topo.read_text(encoding="utf-8"))
     junit = audit_to_junit_xml(report)
@@ -137,47 +276,96 @@ def test_junit_markdown_and_sha256_reports(tmp_path: Path) -> None:
     assert "Section 4.6(i)" in md
     assert "**2/2**" in md
 
-    (tmp_path / "proof_summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    (tmp_path / "proof_summary.json").write_text(json.dumps(summary), encoding="utf-8", newline="\n")
     manifest = write_sha256_manifest(tmp_path)
     assert "proof_summary.json" in manifest.read_text(encoding="utf-8")
 
+    ok, errs = verify_sha256_manifest(tmp_path)
+    assert ok is True and errs == []
+    assert cli_main(["check-evidence", str(tmp_path)]) == 0
 
-def test_cli_exit_codes_and_skill_commands(tmp_path: Path) -> None:
+    # Tamper with proof_summary.json and confirm check-evidence fails closed!
+    (tmp_path / "proof_summary.json").write_text(json.dumps(summary) + " ", encoding="utf-8", newline="\n")
+    ok2, errs2 = verify_sha256_manifest(tmp_path)
+    assert ok2 is False and len(errs2) == 1
+    assert cli_main(["check-evidence", str(tmp_path)]) == 1
+
+
+def test_cli_exit_codes_nonloopback_guard_and_skill_commands(tmp_path: Path) -> None:
     good = str(REPO_ROOT / "topologies" / "telemetry-ha.yaml")
     bad = str(REPO_ROOT / "topologies" / "degraded-spof-bad.yaml")
     assert cli_main(["audit", good]) == 0
     assert cli_main(["audit", bad]) == 1
     assert cli_main(["generate", good, "--out", str(tmp_path / "gen")]) == 0
 
-    # Verify every command mentioned in skills/qnx-ham/SKILL.md exists in CLI parser.
+    # Refuses non-loopback bind without --api-token / QNX_HAM_API_TOKEN
+    assert cli_main(["serve", "--host", "0.0.0.0", "--port", "8099"]) == 2
+
+    # Verify every command mentioned in skills/qnx-ham/SKILL.md exists and has no stale -lha claims
     skill_text = (REPO_ROOT / "skills" / "qnx-ham" / "SKILL.md").read_text(encoding="utf-8")
-    for subcmd in ("audit", "generate", "synthesize", "check-evidence", "serve"):
+    for subcmd in ("audit", "generate", "synthesize", "check-evidence", "serve", "mcp"):
         assert f"qnx-ham {subcmd}" in skill_text
+    import re
+
+    assert re.search(r"-lha\b", skill_text) is None
+    assert re.search(r"\blibha\b", skill_text) is None
+    assert "400ms" not in skill_text
 
 
-def test_fastapi_workbench_endpoints() -> None:
+def test_fastapi_workbench_security_seo_a2a_and_mcp_endpoints() -> None:
     from fastapi.testclient import TestClient
 
     from qnx_ham_studio.server import create_app
 
-    app = create_app(repo_root=REPO_ROOT, mode="replay")
+    app = create_app(repo_root=REPO_ROOT, mode="replay", api_token="test-secret-token")
     client = TestClient(app)
 
+    # 1. Root page: SEO, OpenGraph, JSON-LD, anti-slop, security headers
     r_root = client.get("/")
     assert r_root.status_code == 200
     assert "QNX-HAM Studio" in r_root.text
-    # Anti-slop verification: zero em-dashes or en-dashes in rendered HTML
     assert "\u2014" not in r_root.text and "\u2013" not in r_root.text
+    assert 'name="description"' in r_root.text
+    assert 'property="og:title"' in r_root.text
+    assert 'application/ld+json' in r_root.text
+    assert '"SoftwareApplication"' in r_root.text
+    assert '"FAQPage"' in r_root.text
+    assert r_root.headers["x-content-type-options"] == "nosniff"
+    assert r_root.headers["x-frame-options"] == "DENY"
+    assert "default-src 'self'" in r_root.headers["content-security-policy"]
 
+    # Check app.js escapes quotes to prevent attribute XSS
+    app_js = (REPO_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "&quot;" in app_js and "&#39;" in app_js
+
+    # 2. Favicon, robots.txt, llms.txt, A2A Agent Card
+    r_fav = client.get("/favicon.ico")
+    assert r_fav.status_code == 200 and "image/svg+xml" in r_fav.headers["content-type"]
+
+    r_rob = client.get("/robots.txt")
+    assert r_rob.status_code == 200 and "Allow: /" in r_rob.text
+
+    r_llms = client.get("/llms.txt")
+    assert r_llms.status_code == 200 and "QNX-HAM Studio" in r_llms.text and "POST /mcp" in r_llms.text
+
+    for card_path in ("/.well-known/agent.json", "/.well-known/agent-card.json"):
+        r_card = client.get(card_path)
+        assert r_card.status_code == 200
+        card = r_card.json()
+        assert card["name"] == "QNX-HAM Studio"
+        assert len(card["skills"]) >= 4
+        assert card["interfaces"]["mcp"].endswith("/mcp")
+
+    # 3. Core REST endpoints + empty entities 400 (not 500) + body limit 413 + live inject auth
     r_health = client.get("/api/health")
     assert r_health.status_code == 200
     assert r_health.json()["status"] == "ok"
+    assert r_health.json()["api_auth_enabled"] is True
 
     r_topos = client.get("/api/topologies")
     assert r_topos.status_code == 200
     names = [t["name"] for t in r_topos.json()["topologies"]]
-    assert "telemetry-ha.yaml" in names
-    assert "degraded-spof-bad.yaml" in names
+    assert "telemetry-ha.yaml" in names and "degraded-spof-bad.yaml" in names
 
     bad_yaml = (REPO_ROOT / "topologies" / "degraded-spof-bad.yaml").read_text(encoding="utf-8")
     r_audit = client.post("/api/audit", json={"yaml_text": bad_yaml})
@@ -189,7 +377,85 @@ def test_fastapi_workbench_endpoints() -> None:
     assert r_gen.status_code == 200
     assert "Makefile" in r_gen.json()["files"]
 
+    empty_yaml = "apiVersion: qnx-ham-studio/v1\nmetadata:\n  name: empty\nentities: []\n"
+    r_empty_gen = client.post("/api/generate", json={"yaml_text": empty_yaml})
+    assert r_empty_gen.status_code == 400
+
+    # Oversized body rejected with HTTP 413
+    r_big = client.post("/api/audit", content=b"{" + b" " * 270_000 + b"}", headers={"Content-Type": "application/json"})
+    assert r_big.status_code == 413
+
+    # /api/live/inject requires X-API-Key / Bearer token when api_token is set
+    r_unauth = client.post("/api/live/inject", json={"action": "sigkill"})
+    assert r_unauth.status_code == 401
+    r_wrong = client.post("/api/live/inject", json={"action": "sigkill"}, headers={"X-API-Key": "wrong"})
+    assert r_wrong.status_code == 401
+    r_bad_act = client.post(
+        "/api/live/inject",
+        json={"action": "unknown"},
+        headers={"Authorization": "Bearer test-secret-token"},
+    )
+    assert r_bad_act.status_code == 400
+
     r_syn = client.post("/api/synthesize", json={"prompt": "Automotive ADAS radar brake monitor"})
     assert r_syn.status_code == 200
     assert r_syn.json()["audit"]["passed"] is True
 
+    # 4. MCP Streamable HTTP JSON-RPC 2.0 endpoint (/mcp)
+    r_init = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert r_init.status_code == 200
+    assert r_init.json()["result"]["serverInfo"]["name"] == "qnx-ham-studio"
+
+    r_tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
+    assert {"audit_topology", "generate_scaffold", "synthesize_topology", "get_proof_evidence"} <= tool_names
+
+    r_call = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "audit_topology", "arguments": {"yaml_text": bad_yaml}},
+        },
+    )
+    assert r_call.status_code == 200
+    call_res = r_call.json()["result"]
+    assert call_res["isError"] is False
+    parsed_audit = json.loads(call_res["content"][0]["text"])
+    assert parsed_audit["report"]["passed"] is False
+
+    r_res_list = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})
+    uris = {r["uri"] for r in r_res_list.json()["result"]["resources"]}
+    assert "qnx-ham://llms.txt" in uris
+    assert "qnx-ham://topologies/telemetry-ha.yaml" in uris
+
+    r_res_trav = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": "qnx-ham://topologies/../../GEMINI.md"}},
+    )
+    assert "error" in r_res_trav.json()
+
+
+def test_mcp_stdio_server_roundtrip() -> None:
+    req_lines = "\n".join(
+        [
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "synthesize_topology", "arguments": {"prompt": "Medical infusion pump"}}}),
+        ]
+    ) + "\n"
+    proc = subprocess.run(
+        [sys.executable, "-m", "qnx_ham_studio.cli", "mcp", "--repo-root", str(REPO_ROOT)],
+        input=req_lines,
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=True,
+    )
+    responses = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
+    assert len(responses) == 2
+    assert responses[0]["id"] == 1 and responses[0]["result"]["serverInfo"]["name"] == "qnx-ham-studio"
+    assert responses[1]["id"] == 2 and responses[1]["result"]["isError"] is False
+    synth = json.loads(responses[1]["result"]["content"][0]["text"])
+    assert synth["audit"]["passed"] is True

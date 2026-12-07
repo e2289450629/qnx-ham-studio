@@ -137,3 +137,40 @@ def write_sha256_manifest(directory: str | Path) -> Path:
         entries.append(f"{digest}  {rel}")
     manifest_path.write_text("\n".join(entries) + "\n", encoding="utf-8", newline="\n")
     return manifest_path
+
+
+def verify_sha256_manifest(directory: str | Path) -> tuple[bool, list[str]]:
+    """Verify every file recorded in SHA256SUMS.txt against its current SHA-256 digest."""
+    root = Path(directory).resolve()
+    manifest_path = root / "SHA256SUMS.txt"
+    if not manifest_path.exists():
+        return False, ["SHA256SUMS.txt is missing"]
+
+    errors: list[str] = []
+    checked = 0
+    for lineno, line in enumerate(manifest_path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) != 2:
+            errors.append(f"SHA256SUMS.txt line {lineno}: malformed entry")
+            continue
+        expected_hash, rel_name = parts[0].lower(), parts[1].strip()
+        target = (root / rel_name).resolve()
+        if not target.is_relative_to(root):
+            errors.append(f"SHA256SUMS.txt line {lineno}: path traversal rejected ({rel_name})")
+            continue
+        if not target.is_file():
+            errors.append(f"Missing evidence file: {rel_name}")
+            continue
+        actual_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+        if actual_hash != expected_hash:
+            errors.append(
+                f"SHA-256 mismatch for {rel_name}: expected {expected_hash[:16]}..., got {actual_hash[:16]}..."
+            )
+        checked += 1
+
+    if checked == 0:
+        errors.append("SHA256SUMS.txt contains zero entries")
+    return len(errors) == 0, errors

@@ -1,6 +1,6 @@
-# QNX-HAM Studio Verification Report — `aegis-telemetry-ha`
+# QNX-HAM Studio Verification Report: `aegis-telemetry-ha`
 
-- **Generated (UTC):** `2026-12-07T06:40:13.683801+00:00`
+- **Generated (UTC):** `2026-12-07T09:43:44.320733+00:00`
 - **Target Environment:** `QNX qnx-ham-target 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64 (QEMU x86_64)`
 - **Compliance Notice (QDL v7 Section 4.6(i)):** Functional application recovery counts only; zero QNX OS latency benchmarks or cross-OS comparisons.
 

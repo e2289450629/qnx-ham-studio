@@ -64,7 +64,12 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
     findings: list[AuditFinding] = []
     entities = spec.entity_map()
     repaired = copy.deepcopy(spec.model_dump())
-    rep_entities = {e["id"]: e for e in repaired["entities"]}
+
+    # Index repaired entities by list index (never overwrite duplicates) + first-occurrence map by id
+    rep_entity_list: list[dict[str, Any]] = repaired["entities"]
+    rep_entities_by_id: dict[str, dict[str, Any]] = {}
+    for rep_e in rep_entity_list:
+        rep_entities_by_id.setdefault(rep_e["id"], rep_e)
 
     # HAM001: HAM Guardian protection
     if not spec.ham.guardian:
@@ -75,7 +80,7 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 path="ham.guardian",
                 title="HAM Guardian self-resurrection is disabled",
                 detail=(
-                    "Without HAM Guardian mirroring (DCMD_HAM_GUARDATTACH), terminating /usr/sbin/ham "
+                    "Without HAM Guardian mirroring (DCMD_HAM_GUARDATTACH), terminating /system/bin/ham "
                     "turns the High Availability Manager itself into a single point of failure."
                 ),
                 qnx_api_ref="ham + DCMD_HAM_GUARDATTACH / _GUARDIANPROCHAMDEATHPULSECODE",
@@ -84,12 +89,32 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         )
         repaired["ham"]["guardian"] = True
 
+    # HAM005: Must declare at least one managed entity
+    if not spec.entities:
+        findings.append(
+            AuditFinding(
+                rule_id="HAM005",
+                severity="ERROR",
+                path="entities",
+                title="Topology declares zero HAM-managed entities",
+                detail="At least one resource_manager or service entity must be declared for HAM supervision.",
+                qnx_api_ref="ham_attach() / ham_attach_self()",
+                suggested_fix="Declare at least one resource_manager entity under entities[].",
+            )
+        )
+
+    fallback_candidates = [e.id for e in spec.entities if e.kind == "fallback"]
     seen_ids: set[str] = set()
+    used_repaired_ids: set[str] = set()
+
     for idx, ent in enumerate(spec.entities):
         epath = f"entities[{idx}] ({ent.id})"
-        rep_ent = rep_entities[ent.id]
+        rep_ent = rep_entity_list[idx]
 
         if ent.id in seen_ids:
+            new_id = f"{ent.id}_{idx}"
+            while new_id in used_repaired_ids or new_id in entities:
+                new_id = f"{new_id}_u"
             findings.append(
                 AuditFinding(
                     rule_id="HAM005",
@@ -98,15 +123,19 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                     title="Duplicate HAM entity identifier",
                     detail=f"Entity id '{ent.id}' appears more than once in the topology.",
                     qnx_api_ref="ham_attach() / ham_attach_self()",
-                    suggested_fix="Assign a unique entity id per managed process.",
+                    suggested_fix=f"Rename duplicate entity id to unique identifier '{new_id}'.",
                 )
             )
+            rep_ent["id"] = new_id
+            if rep_ent.get("name") == ent.id:
+                rep_ent["name"] = new_id
         seen_ids.add(ent.id)
+        used_repaired_ids.add(rep_ent["id"])
 
         # HAM005: Resource Manager mount_path validation
         if ent.kind == "resource_manager":
             if not ent.mount_path or not ent.mount_path.startswith("/dev/"):
-                fixed_mount = f"/dev/aegis/{ent.id}"
+                fixed_mount = f"/dev/aegis/{rep_ent['id']}"
                 findings.append(
                     AuditFinding(
                         rule_id="HAM005",
@@ -204,6 +233,33 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 rep_ent["heartbeat"]["low_missed"] = 1
                 rep_ent["heartbeat"]["high_missed"] = 2
 
+        # HAM007: Resource Manager must define on_abnormal_death recovery
+        if ent.kind == "resource_manager" and ent.recovery.on_abnormal_death is None:
+            fixed_fb = fallback_candidates[0] if fallback_candidates else None
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM007",
+                    severity="ERROR",
+                    path=f"{epath}.recovery.on_abnormal_death",
+                    title="Resource Manager lacks CONDDEATH recovery policy",
+                    detail=(
+                        f"Entity '{ent.id}' defines no on_abnormal_death recovery action. "
+                        "A SIGKILL or SIGSEGV crash will leave /dev/* permanently unmounted."
+                    ),
+                    qnx_api_ref="ham_condition(CONDDEATH) / ham_action_restart()",
+                    suggested_fix="Configure on_abnormal_death with action: restart, max_restarts: 2, and a fallback target.",
+                )
+            )
+            rep_ent["recovery"]["on_abnormal_death"] = {
+                "action": "restart",
+                "max_restarts": 2,
+                "window_sec": 30,
+                "notify_pulse": True,
+                "escalate_to": fixed_fb,
+            }
+            if fixed_fb and rep_ent.get("mount_path"):
+                rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+
         # HAM007 / HAM008 / HAM009: Bounded recovery and escalation validation
         for cond_key in ("on_abnormal_death", "on_heartbeat_missed"):
             rec = getattr(ent.recovery, cond_key)
@@ -229,10 +285,28 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 )
                 rep_rec["max_restarts"] = 2
 
-            if rec.escalate_to:
+            if rec.action == "restart" and not rec.escalate_to and fallback_candidates:
+                fixed_fb = fallback_candidates[0]
+                findings.append(
+                    AuditFinding(
+                        rule_id="HAM008",
+                        severity="WARNING",
+                        path=f"{rpath}.escalate_to",
+                        title="Restart policy has no safe-fallback escalation target",
+                        detail=(
+                            f"{cond_key} restarts '{ent.id}' without naming a fallback entity "
+                            "when the restart budget is exhausted."
+                        ),
+                        qnx_api_ref="ham_action_execute() / ham_action_fail_execute()",
+                        suggested_fix=f"Set escalate_to: {fixed_fb}",
+                    )
+                )
+                rep_rec["escalate_to"] = fixed_fb
+                if rep_ent.get("mount_path"):
+                    rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+            elif rec.escalate_to:
                 target_fb = entities.get(rec.escalate_to)
                 if target_fb is None or target_fb.kind != "fallback":
-                    fallback_candidates = [e.id for e in spec.entities if e.kind == "fallback"]
                     fixed_fb = fallback_candidates[0] if fallback_candidates else None
                     findings.append(
                         AuditFinding(
@@ -254,24 +328,27 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                     )
                     rep_rec["escalate_to"] = fixed_fb
                     if fixed_fb and rep_ent.get("mount_path"):
-                        rep_entities[fixed_fb]["mount_path"] = rep_ent["mount_path"]
-                elif ent.mount_path and target_fb.mount_path != ent.mount_path:
-                    findings.append(
-                        AuditFinding(
-                            rule_id="HAM009",
-                            severity="WARNING",
-                            path=f"entities ({target_fb.id}).mount_path",
-                            title="Fallback mount_path differs from primary Resource Manager",
-                            detail=(
-                                f"Fallback '{target_fb.id}' mounts '{target_fb.mount_path}' while "
-                                f"primary '{ent.id}' mounts '{ent.mount_path}'. Clients reopening "
-                                "the primary path cannot transparently fail over."
-                            ),
-                            qnx_api_ref="resmgr_attach() / qnx_ha_reopen()",
-                            suggested_fix=f"Align {target_fb.id}.mount_path to {rep_ent['mount_path']}",
+                        rep_entities_by_id[fixed_fb]["mount_path"] = rep_ent["mount_path"]
+                else:
+                    desired_mount = rep_ent.get("mount_path")
+                    fb_rep = rep_entities_by_id[target_fb.id]
+                    if desired_mount and fb_rep.get("mount_path") != desired_mount:
+                        findings.append(
+                            AuditFinding(
+                                rule_id="HAM009",
+                                severity="WARNING",
+                                path=f"entities ({target_fb.id}).mount_path",
+                                title="Fallback mount_path differs from primary Resource Manager",
+                                detail=(
+                                    f"Fallback '{target_fb.id}' mounts '{target_fb.mount_path}' while "
+                                    f"primary '{ent.id}' mounts '{desired_mount}'. Clients reopening "
+                                    "the primary path cannot transparently fail over."
+                                ),
+                                qnx_api_ref="resmgr_attach() / qnx_ha_reopen()",
+                                suggested_fix=f"Align {target_fb.id}.mount_path to {desired_mount}",
+                            )
                         )
-                    )
-                    rep_entities[target_fb.id]["mount_path"] = rep_ent["mount_path"]
+                        fb_rep["mount_path"] = desired_mount
 
     # Client rules: HAM006 / HAM011 / HAM012
     for idx, client in enumerate(spec.clients):
@@ -292,8 +369,8 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                 )
             )
         else:
-            expected_mount = rep_entities[target_ent.id]["mount_path"]
-            if target_ent.mount_path and client.target_path != target_ent.mount_path:
+            expected_mount = rep_entities_by_id[target_ent.id]["mount_path"]
+            if expected_mount and client.target_path != expected_mount:
                 findings.append(
                     AuditFinding(
                         rule_id="HAM011",
@@ -302,7 +379,7 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                         title="Client target_path does not match Resource Manager mount_path",
                         detail=(
                             f"Client '{client.id}' opens '{client.target_path}', but "
-                            f"'{target_ent.id}' attaches '{target_ent.mount_path}'."
+                            f"'{target_ent.id}' attaches '{expected_mount}'."
                         ),
                         qnx_api_ref="resmgr_attach() / open()",
                         suggested_fix=f"Set target_path: {expected_mount}",

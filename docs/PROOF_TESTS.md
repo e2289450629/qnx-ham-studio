@@ -11,10 +11,10 @@ The proof runner (`host/qnx_ham_studio/verifier.py`, invoked via `qnx-ham run-pr
 
 It executes two back-to-back phases on the exact same QNX 8.0 guest:
 
-1. **Part A - Unguarded Baseline Contrast (`-U` flags):**
-   Runs `aegis_sensor_rm -U` (no HAM registration) and `aegis_ctrl_client -U` (plain POSIX `open()` / `devctl()`, no `dup2()` recovery). Injects each fault class and asserts that the unguarded stack fails (server dies permanently and client exits with error, or deadlocked server stays unmonitored indefinitely).
-2. **Part B - Managed QNX-HAM Studio Stack (6 Scenarios x 10 Trials = 60 Live Trials):**
-   Runs `/system/bin/ham -vv` (with automatic Guardian mirroring), `aegis_sensor_rm` (registered with `ham_attach_self`, `ham_heartbeat`, `CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_action_restart`, `ham_action_execute`, `ham_action_notify_signal`, `ham_action_waitfor`), `aegis_fallback_ctl`, `aegis_ctrl_client` (FD-preserving `qnx_ha_reopen`), and `ham_studio_agent` (`DCMD_PROC_INFO` + `ConnectServerInfo`).
+1. **Part A - Unguarded Baseline Contrast (`-U -F` flags, 6 Scenarios x 10 Individual Trials = 60 Live Baseline Trials):**
+   Runs `aegis_sensor_rm -U -F` (no HAM registration) and `aegis_ctrl_client -U` (plain POSIX `open()` / `devctl()`, no `dup2()` recovery). Injects each fault class individually across 10 trials per scenario (60 real unguarded trials, zero extrapolation) and asserts that the unguarded stack fails.
+2. **Part B - Managed QNX-HAM Studio Stack (6 Scenarios x 10 Trials = 60 Live Managed Trials + Hardening Checks):**
+   Verifies live target hardening (`cat /dev/aegis/telemetry` `MsgReply` read handler, unauthenticated TCP rejection, and opt-in `-F` enforcement returning `EPERM` when omitted), then runs `/system/bin/ham -vv` (with automatic Guardian mirroring), `aegis_sensor_rm -F`, `aegis_fallback_ctl` (with `procmgr_ability()` least-privilege lockdown), `aegis_ctrl_client` (FD-preserving `qnx_ha_reopen`), and token-authenticated `ham_studio_agent` (`DCMD_PROC_INFO` + `ConnectServerInfo`).
 
 ---
 

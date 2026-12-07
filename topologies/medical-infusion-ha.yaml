@@ -7,7 +7,7 @@ metadata:
     compliant heartbeats, bounded HAM restarts, safe-hold escalation, and HA reopen.
 
 ham:
-  binary: /usr/sbin/ham
+  binary: /system/bin/ham
   guardian: true
   verbosity: 2
 
@@ -16,7 +16,7 @@ entities:
     name: flow_sensor_rm
     kind: resource_manager
     mount_path: /dev/med/flow_sensor
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_sensor_rm
+    binary: /system/bin/aegis_sensor_rm
     args:
       - "-p"
       - "/dev/med/flow_sensor"
@@ -46,7 +46,7 @@ entities:
     name: infusion_safe_hold
     kind: fallback
     mount_path: /dev/med/flow_sensor
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_fallback_ctl
+    binary: /system/bin/aegis_fallback_ctl
     args:
       - "-p"
       - "/dev/med/flow_sensor"
@@ -57,7 +57,7 @@ entities:
 
 clients:
   - id: dosing_controller
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_ctrl_client
+    binary: /system/bin/aegis_ctrl_client
     target_entity: flow_sensor_rm
     target_path: /dev/med/flow_sensor
     use_ha_reopen: true

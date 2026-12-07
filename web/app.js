@@ -18,6 +18,7 @@
     liveLastRmPid: 0,
     livePhase: "healthy",
     livePhaseUntil: 0,
+    livePollInFlight: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -34,7 +35,9 @@
     return String(text)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function setNodeStroke(nodeId, color, bg) {
@@ -53,22 +56,28 @@
 
   function applySnapshot(snap) {
     const hamPid = snap.ham_pid || 0;
+    const hamThreads = snap.ham_threads != null ? snap.ham_threads : 8;
     const guardPid = snap.guardian_pid || 0;
+    const guardThreads = snap.guardian_threads != null ? snap.guardian_threads : 1;
     const rmPid = snap.rm_pid || 0;
     const fbPid = snap.fallback_pid || 0;
     const cliPid = snap.client_pid || 0;
     const cliFds = snap.client_fds != null ? snap.client_fds : 4;
     const reopens = snap.client_reopens != null ? snap.client_reopens : 0;
     const fdPreserved = snap.client_fd_preserved !== false;
+    const origFd = snap.client_orig_fd != null ? snap.client_orig_fd : 3;
+    const curFd = snap.client_cur_fd != null ? snap.client_cur_fd : origFd;
+    const fdLabel = fdPreserved ? `${origFd} -> ${curFd}` : `ERR (${origFd} -> ${curFd})`;
+    const crashes = snap.client_crashed ? 1 : 0;
     const mode = snap.mode || (fbPid > 0 ? "SAFE_FALLBACK" : "PRIMARY");
     const phase = snap.phase || "healthy";
 
     // Left rail updates
-    $("meta-ham").textContent = `PID ${hamPid} | 8 threads | /proc/ham`;
+    $("meta-ham").textContent = `PID ${hamPid} | ${hamThreads} threads | /proc/ham`;
     $("meta-guardian").textContent = `PID ${guardPid} | DCMD_HAM_GUARDATTACH`;
     $("meta-rm").textContent = rmPid > 0 ? `PID ${rmPid} | /dev/aegis/telemetry` : "STOPPED (escalated to fallback)";
     $("meta-fallback").textContent = fbPid > 0 ? `PID ${fbPid} | SAFE_FALLBACK active` : "PID 0 | Zero-output safe hold";
-    $("meta-client").textContent = `PID ${cliPid} | FD ${fdPreserved ? "3 -> 3" : "ERR"} (${cliFds} open) | Reopens: ${reopens}`;
+    $("meta-client").textContent = `PID ${cliPid} | FD ${fdLabel} (${cliFds} open) | Reopens: ${reopens}`;
 
     // Reset row highlights
     ["row-ham", "row-guardian", "row-rm", "row-fallback", "row-client"].forEach((id) => {
@@ -76,15 +85,15 @@
     });
 
     // SVG node labels
-    $("svg-ham-pid").textContent = `PID: ${hamPid}  |  Threads: 8`;
-    $("svg-guard-pid").textContent = `PID: ${guardPid}  |  Threads: 1`;
+    $("svg-ham-pid").textContent = `PID: ${hamPid}  |  Threads: ${hamThreads}`;
+    $("svg-guard-pid").textContent = `PID: ${guardPid}  |  Threads: ${guardThreads}`;
     $("svg-rm-pid").textContent = rmPid > 0 ? `PID: ${rmPid}  |  Active` : "PID: 0  |  Escalated";
     $("svg-fb-pid").textContent = fbPid > 0 ? `PID: ${fbPid} (ACTIVE)` : "PID: 0 (standby)";
-    $("svg-cli-pid").textContent = `PID: ${cliPid}  |  FD: 3 -> 3`;
-    $("svg-cli-reopen").textContent = `Reopens: ${reopens}  |  Crashes: 0`;
+    $("svg-cli-pid").textContent = `PID: ${cliPid}  |  FD: ${fdLabel}`;
+    $("svg-cli-reopen").textContent = `Reopens: ${reopens}  |  Crashes: ${crashes}`;
     const hygienePill = $("svg-hygiene-pill");
     if (hygienePill) {
-      hygienePill.textContent = `FD ${fdPreserved ? "3 -> 3" : "ERR"} (${cliFds} open) | 0 Crashes | 0 Leaks`;
+      hygienePill.textContent = `FD ${fdLabel} (${cliFds} open) | ${crashes} Crashes | 0 Leaks`;
     }
 
     // Status pills & SVG visual states (always explicitly set every entity to avoid stale pills)
@@ -207,6 +216,8 @@
   }
 
   async function pollLiveTarget() {
+    if (state.livePollInFlight) return;
+    state.livePollInFlight = true;
     try {
       const res = await fetch("/api/live/status");
       if (!res.ok) throw new Error("Target unreachable");
@@ -232,12 +243,17 @@
       const phase = st.fallback_ctl.pid > 0 ? "escalated" : state.livePhase;
       applySnapshot({
         ham_pid: st.ham.pid,
+        ham_threads: st.ham.threads,
         guardian_pid: st.ham_guardian.pid,
+        guardian_threads: st.ham_guardian.threads,
         rm_pid: st.sensor_rm.pid,
         fallback_pid: st.fallback_ctl.pid,
         client_pid: st.ctrl_client.pid,
         client_fds: st.ctrl_client.fds,
         client_reopens: cli.reopen_count || 0,
+        client_orig_fd: cli.orig_fd,
+        client_cur_fd: cli.cur_fd,
+        client_crashed: Boolean(cli.crashed),
         client_fd_preserved: cli.fd_preserved !== false,
         mode: frame.mode || (st.fallback_ctl.pid > 0 ? "SAFE_FALLBACK" : "PRIMARY"),
         phase,
@@ -247,6 +263,8 @@
     } catch (err) {
       $("stage-banner").textContent = "Live QEMU target (:5555) offline - switch to Replay or start QEMU";
       $("stage-banner").style.color = "#E5484D";
+    } finally {
+      state.livePollInFlight = false;
     }
   }
 
@@ -291,14 +309,18 @@
         showToast("Trigger 3 consecutive SIGKILLs in Live mode to reach escalation");
         return;
       }
-      const res = await fetch("/api/live/inject", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const payload = await res.json();
-      showToast(payload.ok ? `Injected ${action} on live QNX 8.0` : `Live target error: ${payload.detail || payload.error}`);
-      setTimeout(pollLiveTarget, 1600);
+      try {
+        const res = await fetch("/api/live/inject", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const payload = await res.json();
+        showToast(payload.ok ? `Injected ${action} on live QNX 8.0` : `Live target error: ${payload.detail || payload.error}`);
+        setTimeout(pollLiveTarget, 1600);
+      } catch (err) {
+        showToast(`Live inject failed: ${err.message}`);
+      }
       return;
     }
 
@@ -489,17 +511,29 @@
     });
 
     $("btn-synthesize").addEventListener("click", async () => {
+      const btn = $("btn-synthesize");
       const prompt = $("synth-input").value.trim() || "Medical patient monitor vitals sensor with safe hold";
-      const res = await fetch("/api/synthesize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
-      });
-      if (res.ok) {
+      btn.disabled = true;
+      btn.textContent = "Working...";
+      try {
+        const res = await fetch("/api/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
         const data = await res.json();
+        if (!res.ok) {
+          showToast(`Synthesize error: ${data.detail || "Request failed"}`);
+          return;
+        }
         $("yaml-editor").value = data.yaml;
         await runAuditAndCodegen();
         showToast(data.summary);
+      } catch (err) {
+        showToast(`Synthesize error: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate";
       }
     });
 

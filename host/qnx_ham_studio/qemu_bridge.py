@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -27,6 +29,10 @@ def default_vm_dir() -> str:
     return str(Path.home() / "qnx-vm" / "qnx800-ham-qemu")
 
 
+def default_agent_token() -> str:
+    return os.environ.get("QNX_HAM_AGENT_TOKEN", "").strip()
+
+
 @dataclass
 class QemuConfig:
     qemu_binary: str = field(default_factory=default_qemu_binary)
@@ -37,13 +43,17 @@ class QemuConfig:
     memory: str = "2G"
     smp: int = 2
     cpu: str = "max"
+    agent_token: str = field(default_factory=default_agent_token)
 
 
 class QnxQemuSession:
-    """Manages a live QNX OS 8.0 x86_64 guest inside QEMU and communicates via serial + TCP agent."""
+    """Manages a live QNX OS 8.0 x86_64 guest inside QEMU and communicates via serial + authenticated TCP agent."""
 
     def __init__(self, cfg: QemuConfig | None = None) -> None:
         self.cfg = cfg or QemuConfig()
+        if not self.cfg.agent_token:
+            # Auto-generate an ephemeral 128-bit session token for authenticated TCP chaos commands
+            self.cfg.agent_token = secrets.token_hex(16)
         self.proc: subprocess.Popen[bytes] | None = None
         self.serial_sock: socket.socket | None = None
         self.console_log: list[str] = []
@@ -72,7 +82,8 @@ class QnxQemuSession:
             "-serial", f"tcp:127.0.0.1:{self.cfg.serial_port},server,nowait",
             "-monitor", "none",
         ]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Redirect stdio to DEVNULL to prevent OS pipe-buffer deadlocks during long runs
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         sock: socket.socket | None = None
         for _ in range(60):
@@ -126,21 +137,27 @@ class QnxQemuSession:
                 break
         return out
 
+    def raw_agent_cmd(self, wire_line: str) -> dict[str, Any]:
+        """Send an exact single-line command to the target TCP agent without adding AUTH prefix."""
+        with socket.create_connection(("127.0.0.1", self.cfg.agent_port), timeout=5.0) as s:
+            s.sendall((wire_line.strip() + "\n").encode("utf-8"))
+            chunks: list[bytes] = []
+            while True:
+                part = s.recv(4096)
+                if not part:
+                    break
+                chunks.append(part)
+            raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
+            if not raw:
+                raise RuntimeError("Empty response from QNX target agent.")
+            return json.loads(raw)
+
     def agent_cmd(self, command: str, retries: int = 6) -> dict[str, Any]:
+        wire = f"AUTH {self.cfg.agent_token} {command.strip()}" if self.cfg.agent_token else command.strip()
         last_err: Exception | None = None
         for _ in range(retries):
             try:
-                with socket.create_connection(("127.0.0.1", self.cfg.agent_port), timeout=5.0) as s:
-                    s.sendall((command.strip() + "\n").encode("utf-8"))
-                    chunks: list[bytes] = []
-                    while True:
-                        part = s.recv(4096)
-                        if not part:
-                            break
-                        chunks.append(part)
-                    raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
-                    if raw:
-                        return json.loads(raw)
+                return self.raw_agent_cmd(wire)
             except Exception as exc:
                 last_err = exc
                 time.sleep(0.25)
@@ -172,7 +189,7 @@ class QnxQemuSession:
         if managed:
             self.sh("/system/bin/ham -vv -f /tmp/ham.log >/dev/null 2>&1 & sleep 1")
             self.sh(
-                f"/system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
+                f"/system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
                 f"-m {max_restarts} -f /system/bin/aegis_fallback_ctl >/tmp/rm.log 2>&1 & sleep 1"
             )
             self.sh(
@@ -180,12 +197,23 @@ class QnxQemuSession:
             )
         else:
             self.sh(
-                "/system/bin/aegis_sensor_rm -U -p /dev/aegis/telemetry -i 1000 >/tmp/rm.log 2>&1 & sleep 1"
+                "/system/bin/aegis_sensor_rm -U -F -p /dev/aegis/telemetry -i 1000 >/tmp/rm.log 2>&1 & sleep 1"
             )
             self.sh(
                 "/system/bin/aegis_ctrl_client -U -p /dev/aegis/telemetry -r 1 -b 100 -t 200 >/tmp/client.log 2>&1 & sleep 0.8"
             )
-        self.sh("/system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 & sleep 0.8")
+        tok_env = f"QNX_HAM_AGENT_TOKEN={self.cfg.agent_token} " if self.cfg.agent_token else ""
+        self.sh(f"{tok_env}/system/bin/ham_studio_agent -p 5555 >/tmp/agent.log 2>&1 & sleep 0.8")
+        return self.agent_cmd("STATUS")
+
+    def reset_unguarded_pair(self) -> dict[str, Any]:
+        """Fast reset of only the unguarded RM + client while keeping the authenticated agent running."""
+        self.sh(
+            "slay -f aegis_ctrl_client aegis_sensor_rm aegis_fallback_ctl 2>/dev/null; "
+            "rm -f /tmp/aegis_restart_state.txt /tmp/aegis_client_status.json; "
+            "/system/bin/aegis_sensor_rm -U -F -p /dev/aegis/telemetry -i 1000 >/tmp/rm.log 2>&1 & sleep 0.6; "
+            "/system/bin/aegis_ctrl_client -U -p /dev/aegis/telemetry -r 1 -b 100 -t 200 >/tmp/client.log 2>&1 & sleep 0.5"
+        )
         return self.agent_cmd("STATUS")
 
     def read_events(self) -> list[dict[str, Any]]:
@@ -219,4 +247,8 @@ class QnxQemuSession:
             self.proc = None
 
     def full_console_text(self) -> str:
-        return "".join(self.console_log)
+        # Redact ephemeral session token (including ksh job-control truncated prefixes) before writing logs
+        text = "".join(self.console_log)
+        if self.cfg.agent_token:
+            text = text.replace(self.cfg.agent_token, "<REDACTED_SESSION_TOKEN>")
+        return re.sub(r"QNX_HAM_AGENT_TOKEN=[A-Za-z0-9._-]+", "QNX_HAM_AGENT_TOKEN=<REDACTED_SESSION_TOKEN>", text)

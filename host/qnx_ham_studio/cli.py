@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
 from .auditor import audit_topology
 from .codegen import write_scaffold
-from .reports import audit_to_junit_xml, proof_to_junit_xml, proof_to_markdown, write_sha256_manifest
+from .mcp_server import serve_stdio
+from .reports import (
+    audit_to_junit_xml,
+    proof_to_junit_xml,
+    proof_to_markdown,
+    verify_sha256_manifest,
+    write_sha256_manifest,
+)
 from .schema import load_topology
 from .verifier import run_full_proof_suite
 
@@ -22,9 +30,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
     report = audit_topology(spec, raw)
 
     if args.junit:
-        Path(args.junit).write_text(audit_to_junit_xml(report), encoding="utf-8")
+        Path(args.junit).write_text(audit_to_junit_xml(report), encoding="utf-8", newline="\n")
     if args.write_repaired:
-        Path(args.write_repaired).write_text(report.repaired_yaml, encoding="utf-8")
+        Path(args.write_repaired).write_text(report.repaired_yaml, encoding="utf-8", newline="\n")
 
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
@@ -58,7 +66,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps({k: str(v) for k, v in written.items()}, indent=2))
     else:
-        print(f"Generated QNX 8.0 C11 HAM/libha scaffold in {Path(args.out).resolve()}:")
+        print(f"Generated hardened QNX 8.0 C11 HAM/HA-reopen scaffold in {Path(args.out).resolve()}:")
         for name, fpath in written.items():
             print(f"  - {name} ({fpath.stat().st_size} bytes)")
     return 0
@@ -67,7 +75,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_synthesize(args: argparse.Namespace) -> int:
     res = synthesize_topology_from_prompt(args.prompt)
     if args.out:
-        Path(args.out).write_text(res["yaml"], encoding="utf-8")
+        Path(args.out).write_text(res["yaml"], encoding="utf-8", newline="\n")
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -87,20 +95,29 @@ def cmd_check_evidence(args: argparse.Namespace) -> int:
         return 2
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     if args.junit:
-        Path(args.junit).write_text(proof_to_junit_xml(summary), encoding="utf-8")
+        Path(args.junit).write_text(proof_to_junit_xml(summary), encoding="utf-8", newline="\n")
     if args.markdown:
-        Path(args.markdown).write_text(proof_to_markdown(summary), encoding="utf-8")
+        Path(args.markdown).write_text(proof_to_markdown(summary), encoding="utf-8", newline="\n")
     if args.manifest:
         write_sha256_manifest(evidence_dir)
+
+    sha_ok = True
+    sha_errors: list[str] = []
+    if not args.skip_sha256:
+        sha_ok, sha_errors = verify_sha256_manifest(evidence_dir)
 
     passed = summary.get("total_managed_passed", 0)
     total = summary.get("total_trials", 0)
     baseline_failed = summary.get("total_baseline_failed", 0)
     print(
         f"Evidence Check: managed={passed}/{total} passed, "
-        f"unguarded_baseline_failures={baseline_failed}/{total}"
+        f"unguarded_baseline_failures={baseline_failed}/{total}, "
+        f"sha256={'OK' if sha_ok else 'FAILED'}"
     )
-    return 0 if (total > 0 and passed == total) else 1
+    if not sha_ok:
+        for err in sha_errors:
+            print(f"  [SHA256 ERROR] {err}", file=sys.stderr)
+    return 0 if (total > 0 and passed == total and sha_ok) else 1
 
 
 def cmd_run_proof(args: argparse.Namespace) -> int:
@@ -111,6 +128,7 @@ def cmd_run_proof(args: argparse.Namespace) -> int:
         vm_dir=args.vm_dir,
         serial_port=args.serial_port,
         agent_port=args.agent_port,
+        agent_token=args.agent_token or os.environ.get("QNX_HAM_AGENT_TOKEN", "").strip(),
     )
     summary = run_full_proof_suite(
         out_dir=args.out,
@@ -134,24 +152,38 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     from .server import create_app
 
+    api_token = args.api_token or os.environ.get("QNX_HAM_API_TOKEN", "").strip()
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not api_token:
+        print(
+            "Error: Binding to a non-loopback address requires --api-token or QNX_HAM_API_TOKEN.",
+            file=sys.stderr,
+        )
+        return 2
+
     app = create_app(
         repo_root=Path(args.repo_root).resolve(),
         mode=args.mode,
         qemu_host=args.qemu_host,
         qemu_port=args.qemu_port,
+        agent_token=args.agent_token or os.environ.get("QNX_HAM_AGENT_TOKEN", "").strip(),
+        api_token=api_token,
     )
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    return serve_stdio(Path(args.repo_root).resolve())
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qnx-ham",
-        description="QNX-HAM Studio CLI: audit, generate, verify, and inspect QNX 8.0 HAM/libha topologies.",
+        description="QNX-HAM Studio CLI: audit, generate, verify, serve, and expose MCP tools for QNX 8.0 HAM/HA-reopen topologies.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_audit = sub.add_parser("audit", help="Run 12-rule QNX 8.0 HAM/libha static SPOF audit")
+    p_audit = sub.add_parser("audit", help="Run 12-rule QNX 8.0 HAM/HA-reopen static SPOF audit")
     p_audit.add_argument("topology", help="Path to ha-topology.yaml")
     p_audit.add_argument("--json", action="store_true", help="Emit JSON output")
     p_audit.add_argument("--diff", action="store_true", help="Show unified YAML repair diff")
@@ -160,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--write-repaired", help="Write auto-repaired YAML to path")
     p_audit.set_defaults(func=cmd_audit)
 
-    p_gen = sub.add_parser("generate", help="Generate QNX 8.0 C11 (libham/libha) scaffold + Makefile")
+    p_gen = sub.add_parser("generate", help="Generate hardened QNX 8.0 C11 (libham + dup2 HA-reopen) scaffold + Makefile")
     p_gen.add_argument("topology", help="Path to ha-topology.yaml")
     p_gen.add_argument("-o", "--out", required=True, help="Output directory")
     p_gen.add_argument("--json", action="store_true", help="Emit JSON summary")
@@ -172,30 +204,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_syn.add_argument("--json", action="store_true", help="Emit JSON response")
     p_syn.set_defaults(func=cmd_synthesize)
 
-    p_ev = sub.add_parser("check-evidence", help="Verify recorded QNX 8.0 proof evidence and export CI reports")
+    p_ev = sub.add_parser("check-evidence", help="Verify recorded QNX 8.0 proof evidence and SHA256SUMS.txt integrity")
     p_ev.add_argument("evidence_dir", help="Path to evidence directory containing proof_summary.json")
     p_ev.add_argument("--junit", help="Write JUnit XML report")
     p_ev.add_argument("--markdown", help="Write Markdown verification report")
-    p_ev.add_argument("--manifest", action="store_true", help="Regenerate SHA256SUMS.txt")
+    p_ev.add_argument("--manifest", action="store_true", help="Regenerate SHA256SUMS.txt before verification")
+    p_ev.add_argument("--skip-sha256", action="store_true", help="Skip SHA256SUMS.txt verification")
     p_ev.set_defaults(func=cmd_check_evidence)
 
     p_proof = sub.add_parser("run-proof", help="Execute live multi-trial fault-injection proof suite on QNX 8.0 QEMU")
     p_proof.add_argument("-o", "--out", default="evidence/qnx800-x86_64-qemu", help="Evidence output directory")
-    p_proof.add_argument("--trials", type=int, default=10, help="Trials per scenario (default: 10 -> 60 total)")
+    p_proof.add_argument("--trials", type=int, default=10, help="Trials per scenario (default: 10 -> 60 managed + 60 baseline)")
     p_proof.add_argument("--vm-dir", default=str(Path.home() / "qnx-vm" / "qnx800-ham-qemu"))
     p_proof.add_argument("--qemu-bin", default=None)
     p_proof.add_argument("--serial-port", type=int, default=4444)
     p_proof.add_argument("--agent-port", type=int, default=5555)
+    p_proof.add_argument("--agent-token", default="", help="Optional TCP agent auth token (auto-generated if omitted)")
     p_proof.set_defaults(func=cmd_run_proof)
 
-    p_srv = sub.add_parser("serve", help="Launch the QNX-HAM Studio Web Workbench")
+    p_srv = sub.add_parser("serve", help="Launch the QNX-HAM Studio Web Workbench, MCP HTTP, and A2A Discovery server")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8080)
     p_srv.add_argument("--mode", choices=["replay", "live"], default="replay")
     p_srv.add_argument("--qemu-host", default="127.0.0.1")
     p_srv.add_argument("--qemu-port", type=int, default=5555)
+    p_srv.add_argument("--agent-token", default="", help="Optional token for authenticated QNX target TCP agent")
+    p_srv.add_argument("--api-token", default="", help="Optional X-API-Key/Bearer token protecting /api/live/inject")
     p_srv.add_argument("--repo-root", default=".")
     p_srv.set_defaults(func=cmd_serve)
+
+    p_mcp = sub.add_parser("mcp", help="Run the QNX-HAM Studio Model Context Protocol (MCP) stdio server")
+    p_mcp.add_argument("--repo-root", default=".")
+    p_mcp.set_defaults(func=cmd_mcp)
 
     return parser
 

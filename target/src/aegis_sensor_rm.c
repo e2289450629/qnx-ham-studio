@@ -2,25 +2,30 @@
  * QNX-HAM Studio — Primary Self-Healing Telemetry Resource Manager (QNX OS 8.0)
  *
  * Demonstrates native QNX 8.0 microkernel + High Availability Manager APIs:
- *   - resmgr_attach(), dispatch_create(), iofunc_*()
+ *   - resmgr_attach(), dispatch_create(), iofunc_*(), MsgReply()
+ *   - ConnectClientInfoExt(), procmgr_ability() least-privilege hardening
  *   - ham_connect(), ham_attach_self(), ham_heartbeat(), ham_condition(),
  *     ham_action_restart(), ham_action_execute(), ham_action_waitfor(),
- *     ham_action_notify_pulse(), ham_action_log(), ham_entity_condition_state()
+ *     ham_action_notify_signal(), ham_action_notify_pulse(),
+ *     ham_action_fail_execute(), ham_action_log(), ham_entity_condition_state()
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ha/ham.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/iofunc.h>
 #include <sys/dispatch.h>
+#include <sys/iofunc.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -31,12 +36,15 @@ static volatile sig_atomic_t g_freeze_hb = 0;
 static volatile uint32_t g_seq = 0;
 static volatile uint32_t g_hb_count = 0;
 static uint32_t g_generation = 1;
+static int g_ham_connected = 0;
+static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
 static char g_entity_name[128] = AEGIS_ENTITY_PRIMARY;
 static char g_self_binary[256] = "/system/bin/aegis_sensor_rm";
 static char g_fallback_binary[256] = "/system/bin/aegis_fallback_ctl";
 static int g_enable_ham = 1;
+static int g_allow_fault_inject = 0; /* Opt-in (-F) required for chaos devctls */
 static int g_hb_interval_ms = 1000;
 static int g_low_missed = 1;
 static int g_high_missed = 2;
@@ -44,23 +52,77 @@ static int g_max_restarts = 2;
 static pid_t g_notify_pid = 0;
 static int g_notify_chid = -1;
 
-static void append_event(const char *event, const char *detail) {
-    FILE *fp = fopen(AEGIS_EVENT_LOG, "a");
-    if (fp == NULL) {
+static int parse_int_range(const char *s, int min_v, int max_v, int fallback) {
+    if (s == NULL || *s == '\0') {
+        return fallback;
+    }
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || end == s || *end != '\0' || v < min_v || v > max_v) {
+        return fallback;
+    }
+    return (int)v;
+}
+
+static int is_safe_arg_token(const char *s, int require_abs_path) {
+    if (s == NULL || *s == '\0') {
+        return 0;
+    }
+    if (require_abs_path && s[0] != '/') {
+        return 0;
+    }
+    if (strstr(s, "..") != NULL) {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (!(isalnum(*p) || *p == '/' || *p == '_' || *p == '-' || *p == '.')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void fputs_json_escaped(FILE *fp, const char *s) {
+    if (s == NULL) {
         return;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    fprintf(
-        fp,
-        "{\"ts_s\":%ld,\"component\":\"aegis_sensor_rm\",\"pid\":%d,\"gen\":%u,\"event\":\"%s\",\"detail\":\"%s\"}\n",
-        (long)ts.tv_sec,
-        (int)getpid(),
-        (unsigned)g_generation,
-        event,
-        detail ? detail : ""
-    );
-    fclose(fp);
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', fp);
+            fputc((int)*p, fp);
+        } else if (*p == '\n') {
+            fputs("\\n", fp);
+        } else if (*p == '\r') {
+            fputs("\\r", fp);
+        } else if (*p < 0x20U) {
+            fprintf(fp, "\\u%04x", (unsigned)*p);
+        } else {
+            fputc((int)*p, fp);
+        }
+    }
+}
+
+static void append_event(const char *event, const char *detail) {
+    pthread_mutex_lock(&g_log_mu);
+    FILE *fp = fopen(AEGIS_EVENT_LOG, "a");
+    if (fp != NULL) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        fprintf(
+            fp,
+            "{\"ts_s\":%ld,\"component\":\"aegis_sensor_rm\",\"pid\":%d,\"gen\":%u,\"event\":\"",
+            (long)ts.tv_sec,
+            (int)getpid(),
+            (unsigned)g_generation
+        );
+        fputs_json_escaped(fp, event ? event : "");
+        fputs("\",\"detail\":\"", fp);
+        fputs_json_escaped(fp, detail ? detail : "");
+        fputs("\"}\n", fp);
+        fclose(fp);
+    }
+    pthread_mutex_unlock(&g_log_mu);
 }
 
 static uint32_t bump_generation(void) {
@@ -73,10 +135,23 @@ static uint32_t bump_generation(void) {
         fclose(fp);
     }
     gen++;
-    fp = fopen(AEGIS_STATE_FILE, "w");
-    if (fp != NULL) {
-        fprintf(fp, "%u\n", gen);
-        fclose(fp);
+
+    /* Atomic write-temp + rename so a mid-write SIGKILL cannot zero the generation file */
+    char tmp_path[300];
+    int n = snprintf(tmp_path, sizeof(tmp_path), "%s.%d.tmp", AEGIS_STATE_FILE, (int)getpid());
+    if (n > 0 && n < (int)sizeof(tmp_path)) {
+        int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) {
+            char buf[32];
+            int blen = snprintf(buf, sizeof(buf), "%u\n", gen);
+            if (blen > 0 && write(fd, buf, (size_t)blen) == blen) {
+                close(fd);
+                rename(tmp_path, AEGIS_STATE_FILE);
+            } else {
+                close(fd);
+                unlink(tmp_path);
+            }
+        }
     }
     return gen;
 }
@@ -84,6 +159,40 @@ static uint32_t bump_generation(void) {
 static void handle_sigterm(int sig) {
     (void)sig;
     g_running = 0;
+}
+
+static void install_signal_handlers(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sigterm;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0; /* Do not set SA_RESTART so dispatch_block() unblocks cleanly */
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+}
+
+static void drop_unneeded_abilities(void) {
+    /*
+     * Least-privilege QNX 8.0 microkernel hardening:
+     * HAM performs process restarts/escalations; this Resource Manager never
+     * needs to spawn or fork child processes once initialized.
+     */
+    (void)procmgr_ability(
+        0,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
+        PROCMGR_AID_EOL
+    );
+}
+
+static int caller_is_privileged(resmgr_context_t *ctp) {
+    struct _client_info *cinfo = NULL;
+    if (ConnectClientInfoExt(ctp->info.scoid, &cinfo, 0) != 0 || cinfo == NULL) {
+        return 0;
+    }
+    int is_root = (cinfo->cred.euid == 0);
+    ClientInfoExtFree(&cinfo);
+    return is_root;
 }
 
 static int register_ham_policies(void);
@@ -99,6 +208,7 @@ static void *heartbeat_worker(void *arg) {
     if (g_enable_ham && register_ham_policies() != 0) {
         return NULL;
     }
+    drop_unneeded_abilities();
     while (g_running) {
         if (!g_freeze_hb && g_enable_ham) {
             if (ham_heartbeat() == 0) {
@@ -106,7 +216,7 @@ static void *heartbeat_worker(void *arg) {
             }
         }
         /* Send heartbeat slightly ahead of HAMHBEATMIN period to avoid edge jitter */
-        usleep((useconds_t)((g_hb_interval_ms * 800U)));
+        usleep((useconds_t)((uint64_t)g_hb_interval_ms * 800ULL));
     }
     return NULL;
 }
@@ -148,17 +258,23 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if (len < 0) {
         return EIO;
     }
+    if (len >= (int)sizeof(text)) {
+        len = (int)sizeof(text) - 1;
+    }
     if (iocb->offset >= len) {
         iocb->offset = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
-    size_t avail = (size_t)(len - iocb->offset);
+    off_t prev_offset = iocb->offset;
+    size_t avail = (size_t)(len - prev_offset);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
-    SETIOV(ctp->iov, text + iocb->offset, nbytes);
     iocb->offset += (off_t)nbytes;
-    _IO_SET_READ_NBYTES(ctp, nbytes);
-    return _RESMGR_NPARTS(1);
+    /* Reply directly while stack buffer 'text' is still live (prevents dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev_offset, nbytes) == -1) {
+        return errno;
+    }
+    return _RESMGR_NOREPLY;
 }
 
 static void *segv_trigger_thread(void *arg) {
@@ -177,14 +293,20 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
 
     switch (msg->i.dcmd) {
         case DCMD_AEGIS_GET_FRAME: {
+            if (sizeof(msg->o) + sizeof(aegis_telemetry_frame_t) > (size_t)ctp->msg_max_size) {
+                return EMSGSIZE;
+            }
+            memset(&msg->o, 0, sizeof(msg->o));
             aegis_telemetry_frame_t *out = (aegis_telemetry_frame_t *)_DEVCTL_DATA(msg->o);
             fill_frame(out);
-            memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
             msg->o.nbytes = sizeof(*out);
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + sizeof(*out));
         }
         case DCMD_AEGIS_FREEZE_HB: {
+            if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
+                return EPERM;
+            }
             g_freeze_hb = 1;
             append_event("heartbeat_frozen", "CONDHBEATMISSEDHIGH fault injected via devctl");
             memset(&msg->o, 0, sizeof(msg->o));
@@ -193,6 +315,9 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
         }
         case DCMD_AEGIS_RESUME_HB: {
+            if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
+                return EPERM;
+            }
             g_freeze_hb = 0;
             append_event("heartbeat_resumed", "heartbeat loop resumed");
             memset(&msg->o, 0, sizeof(msg->o));
@@ -201,13 +326,19 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
             return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
         }
         case DCMD_AEGIS_TRIGGER_SEGV: {
+            if (!g_allow_fault_inject || !caller_is_privileged(ctp)) {
+                return EPERM;
+            }
             append_event("sigsegv_injected", "deliberate SIGSEGV crash triggered via devctl");
             pthread_t tid;
             pthread_attr_t pattr;
             pthread_attr_init(&pattr);
             pthread_attr_setdetachstate(&pattr, PTHREAD_CREATE_DETACHED);
-            pthread_create(&tid, &pattr, segv_trigger_thread, NULL);
+            int prc = pthread_create(&tid, &pattr, segv_trigger_thread, NULL);
             pthread_attr_destroy(&pattr);
+            if (prc != 0) {
+                return prc;
+            }
             memset(&msg->o, 0, sizeof(msg->o));
             msg->o.ret_val = 0;
             msg->o.nbytes = 0;
@@ -223,6 +354,7 @@ static int register_ham_policies(void) {
         append_event("ham_connect_failed", strerror(errno));
         return -1;
     }
+    g_ham_connected = 1;
 
     uint64_t hb_ns = (uint64_t)g_hb_interval_ms * 1000000ULL;
     if (hb_ns < HAMHBEATMIN) {
@@ -254,39 +386,49 @@ static int register_ham_policies(void) {
         return -1;
     }
 
-    /* Build deterministic restart command preserving our CLI flags */
+    /* Build deterministic restart command preserving CLI flags (-e, -F, -N, -C) */
     char restart_cmd[1024];
     char fallback_cmd[768];
+    const char *fault_flag = g_allow_fault_inject ? " -F" : "";
+    int rlen;
     if (g_notify_pid > 0 && g_notify_chid >= 0) {
-        snprintf(
+        rlen = snprintf(
             restart_cmd,
             sizeof(restart_cmd),
-            "%s -p %s -i %d -l %d -h %d -m %d -f %s -N %d -C %d",
+            "%s -p %s -e %s -i %d -l %d -h %d -m %d -f %s -N %d -C %d%s",
             g_self_binary,
             g_mount_path,
+            g_entity_name,
             g_hb_interval_ms,
             g_low_missed,
             g_high_missed,
             g_max_restarts,
             g_fallback_binary,
             (int)g_notify_pid,
-            g_notify_chid
+            g_notify_chid,
+            fault_flag
         );
     } else {
-        snprintf(
+        rlen = snprintf(
             restart_cmd,
             sizeof(restart_cmd),
-            "%s -p %s -i %d -l %d -h %d -m %d -f %s",
+            "%s -p %s -e %s -i %d -l %d -h %d -m %d -f %s%s",
             g_self_binary,
             g_mount_path,
+            g_entity_name,
             g_hb_interval_ms,
             g_low_missed,
             g_high_missed,
             g_max_restarts,
-            g_fallback_binary
+            g_fallback_binary,
+            fault_flag
         );
     }
-    snprintf(fallback_cmd, sizeof(fallback_cmd), "%s -p %s", g_fallback_binary, g_mount_path);
+    int flen = snprintf(fallback_cmd, sizeof(fallback_cmd), "%s -p %s", g_fallback_binary, g_mount_path);
+    if (rlen < 0 || rlen >= (int)sizeof(restart_cmd) || flen < 0 || flen >= (int)sizeof(fallback_cmd)) {
+        append_event("ham_cmd_truncated", "restart or fallback command exceeded buffer");
+        return -1;
+    }
 
     int escalate_next = ((int)g_generation > g_max_restarts);
 
@@ -342,48 +484,59 @@ static int register_ham_policies(void) {
 
 int main(int argc, char **argv) {
     int opt;
-    while ((opt = getopt(argc, argv, "p:e:i:l:h:m:f:N:C:U")) != -1) {
+    while ((opt = getopt(argc, argv, "p:e:i:l:h:m:f:N:C:UF")) != -1) {
         switch (opt) {
             case 'p':
-                snprintf(g_mount_path, sizeof(g_mount_path), "%s", optarg);
+                if (is_safe_arg_token(optarg, 1)) {
+                    snprintf(g_mount_path, sizeof(g_mount_path), "%s", optarg);
+                }
                 break;
             case 'e':
-                snprintf(g_entity_name, sizeof(g_entity_name), "%s", optarg);
+                if (is_safe_arg_token(optarg, 0)) {
+                    snprintf(g_entity_name, sizeof(g_entity_name), "%s", optarg);
+                }
                 break;
             case 'i':
-                g_hb_interval_ms = atoi(optarg);
+                g_hb_interval_ms = parse_int_range(optarg, 1000, 60000, 1000);
                 break;
             case 'l':
-                g_low_missed = atoi(optarg);
+                g_low_missed = parse_int_range(optarg, 0, 50, 1);
                 break;
             case 'h':
-                g_high_missed = atoi(optarg);
+                g_high_missed = parse_int_range(optarg, 1, 50, 2);
                 break;
             case 'm':
-                g_max_restarts = atoi(optarg);
+                g_max_restarts = parse_int_range(optarg, 0, 100, 2);
                 break;
             case 'f':
-                snprintf(g_fallback_binary, sizeof(g_fallback_binary), "%s", optarg);
+                if (is_safe_arg_token(optarg, 1)) {
+                    snprintf(g_fallback_binary, sizeof(g_fallback_binary), "%s", optarg);
+                }
                 break;
             case 'N':
-                g_notify_pid = (pid_t)atoi(optarg);
+                g_notify_pid = (pid_t)parse_int_range(optarg, 1, INT_MAX, 0);
                 break;
             case 'C':
-                g_notify_chid = atoi(optarg);
+                g_notify_chid = parse_int_range(optarg, 0, INT_MAX, -1);
                 break;
             case 'U':
                 g_enable_ham = 0; /* Unguarded baseline mode */
+                break;
+            case 'F':
+                g_allow_fault_inject = 1; /* Explicit opt-in for chaos fault-injection devctls */
                 break;
             default:
                 break;
         }
     }
-    if (argc > 0 && argv[0] != NULL && argv[0][0] == '/') {
+    if (g_high_missed <= g_low_missed) {
+        g_high_missed = g_low_missed + 1;
+    }
+    if (argc > 0 && argv[0] != NULL && is_safe_arg_token(argv[0], 1)) {
         snprintf(g_self_binary, sizeof(g_self_binary), "%s", argv[0]);
     }
 
-    signal(SIGTERM, handle_sigterm);
-    signal(SIGINT, handle_sigterm);
+    install_signal_handlers();
 
     g_generation = bump_generation();
 
@@ -404,7 +557,7 @@ int main(int argc, char **argv) {
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     io_funcs.devctl = io_devctl_handler;
-    iofunc_attr_init(&attr, S_IFNAM | 0666, 0, 0);
+    iofunc_attr_init(&attr, S_IFNAM | 0660, 0, 0);
 
     int resmgr_id = resmgr_attach(
         dpp,
@@ -424,13 +577,25 @@ int main(int argc, char **argv) {
     append_event("rm_started", g_enable_ham ? "managed_by_ham" : "unguarded_baseline");
 
     pthread_t hb_tid = 0;
+    int hb_started = 0;
     if (g_enable_ham) {
-        pthread_create(&hb_tid, NULL, heartbeat_worker, NULL);
+        if (pthread_create(&hb_tid, NULL, heartbeat_worker, NULL) == 0) {
+            hb_started = 1;
+        } else {
+            append_event("hb_thread_failed", "pthread_create failed");
+        }
+    } else {
+        drop_unneeded_abilities();
     }
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) {
         perror("dispatch_context_alloc");
+        g_running = 0;
+        if (hb_started) {
+            pthread_join(hb_tid, NULL);
+        }
+        resmgr_detach(dpp, resmgr_id, 0);
         return EXIT_FAILURE;
     }
 
@@ -445,8 +610,11 @@ int main(int argc, char **argv) {
         dispatch_handler(ctp);
     }
 
-    if (hb_tid != 0) {
+    if (hb_started) {
         pthread_join(hb_tid, NULL);
+    }
+    if (g_ham_connected) {
+        ham_disconnect(0);
     }
     resmgr_detach(dpp, resmgr_id, 0);
     return EXIT_SUCCESS;

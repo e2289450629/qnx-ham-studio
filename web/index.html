@@ -4,10 +4,60 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QNX-HAM Studio - Microkernel High Availability Workbench</title>
+  <meta name="description" content="Declarative High-Availability, Microkernel Self-Healing, and Chaos Verification Workbench for QNX OS 8.0 using native HAM, Guardian mirroring, libham, and FD-preserving dup2 client recovery." />
+  <meta name="keywords" content="QNX OS 8.0, High Availability Manager, HAM, Guardian, libham, Resource Manager, microkernel self-healing, chaos verification, SPOF auditor, MCP, A2A" />
+  <meta name="robots" content="index, follow" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="QNX-HAM Studio" />
+  <meta property="og:title" content="QNX-HAM Studio - QNX OS 8.0 Microkernel High Availability Workbench" />
+  <meta property="og:description" content="Audit declarative ha-topology.yaml specs against 12 QNX 8.0 rules, generate hardened C11 scaffolds, and verify 60-trial microkernel fault recovery in QEMU." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="QNX-HAM Studio - QNX OS 8.0 High Availability Workbench" />
+  <meta name="twitter:description" content="Self-healing QNX OS 8.0 Resource Managers with HAM Guardian mirroring, bounded fallback escalation, and zero-crash dup2 client recovery." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Machine-Readable Guide" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "QNX-HAM Studio",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "QNX OS 8.0, Linux, Windows, macOS",
+        "softwareVersion": "1.0.0",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "url": "https://github.com/e2289450629/qnx-ham-studio",
+        "description": "Declarative High-Availability, Microkernel Self-Healing, and Chaos Verification Workbench for QNX OS 8.0 featuring a 12-rule SPOF auditor, hardened C11 code generator, MCP/A2A agent discovery, and 60-trial QEMU proof verification."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does QNX-HAM Studio recover clients on QNX OS 8.0 without legacy libha?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "QNX SDP 8.0 ships native ham and libham without legacy QNX 7.1 libha. QNX-HAM Studio includes the Apache-2.0 header-only library qnx_ha_client.h, which reopens the Resource Manager path and uses dup2() onto the original descriptor slot so clients stay alive with zero FD leaks."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens when QNX HAM itself is terminated with SIGKILL?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "QNX HAM mirrors its state to a Guardian process via DCMD_HAM_GUARDATTACH. When SIGKILL terminates the primary HAM daemon, the Guardian promotes itself into the new HAM daemon, spawns a fresh Guardian mirror, and preserves all Resource Manager recovery policies."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <div class="workbench">

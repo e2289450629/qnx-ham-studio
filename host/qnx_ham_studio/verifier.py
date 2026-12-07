@@ -83,7 +83,7 @@ def _reset_primary_only(session: QnxQemuSession, max_restarts: int = 2) -> dict[
     session.sh(
         "slay -f aegis_fallback_ctl aegis_sensor_rm 2>/dev/null; "
         "rm -f /tmp/aegis_restart_state.txt; "
-        f"/system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
+        f"/system/bin/aegis_sensor_rm -F -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 "
         f"-m {max_restarts} -f /system/bin/aegis_fallback_ctl >>/tmp/rm.log 2>&1 & sleep 1.2"
     )
     return _wait_for_rm_change(session, 0, timeout=8.0)
@@ -94,7 +94,7 @@ def run_full_proof_suite(
     trials_per_scenario: int = 10,
     qemu_cfg: QemuConfig | None = None,
 ) -> dict[str, Any]:
-    """Run all 6 scenarios x trials_per_scenario on live QNX OS 8.0 QEMU and persist verifiable evidence."""
+    """Run all 6 scenarios x trials_per_scenario (both unguarded baseline & managed) on live QNX OS 8.0 QEMU."""
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
 
@@ -108,9 +108,10 @@ def run_full_proof_suite(
             "QNX 8.0.0 x86_64",
         )
 
-        # ---- PART A: Unguarded Baseline Contrast (proves every fault fails without HAM + HA reopen) ----
+        # ---- PART A: Full Unguarded Baseline Contrast (real per-trial executions, zero extrapolation) ----
         baseline_failures: dict[str, int] = {}
         baseline_samples: list[dict[str, Any]] = []
+        session.bootstrap_stack(managed=False)
 
         for sc_id in (
             "sigkill_resmgr",
@@ -120,38 +121,55 @@ def run_full_proof_suite(
             "kill_ham_guardian",
             "procfs_hygiene_audit",
         ):
-            st_b0 = session.bootstrap_stack(managed=False)
-            if sc_id in ("sigkill_resmgr", "crash_loop_escalation", "kill_ham_guardian", "procfs_hygiene_audit"):
-                session.agent_cmd("INJECT_SIGKILL")
-                time.sleep(1.0)
-                st_b1 = session.agent_cmd("STATUS")
-                failed = (st_b1["sensor_rm"]["pid"] == 0) and (
-                    st_b1["ctrl_client"]["count"] == 0 or (st_b1.get("client_status") or {}).get("crashed", False)
-                )
-            elif sc_id == "sigsegv_resmgr":
-                session.agent_cmd("INJECT_SIGSEGV")
-                time.sleep(1.0)
-                st_b1 = session.agent_cmd("STATUS")
-                failed = (st_b1["sensor_rm"]["pid"] == 0) and (
-                    st_b1["ctrl_client"]["count"] == 0 or (st_b1.get("client_status") or {}).get("crashed", False)
-                )
-            else:  # heartbeat_deadlock
-                hb_before = (st_b0.get("frame") or {}).get("hb", 0)
-                session.agent_cmd("INJECT_DEADLOCK")
-                time.sleep(2.5)
-                st_b1 = session.agent_cmd("STATUS")
-                # Without HAM, server stays unmonitored and never recovers
-                failed = (st_b1["ham"]["count"] == 0 and st_b1["sensor_rm"]["pid"] == st_b0["sensor_rm"]["pid"] and (st_b1.get("frame") or {}).get("hb", 0) == hb_before)
+            fail_count = 0
+            last_st: dict[str, Any] = {}
+            for _t in range(1, trials_per_scenario + 1):
+                st_b0 = session.reset_unguarded_pair()
+                if sc_id in ("sigkill_resmgr", "crash_loop_escalation", "kill_ham_guardian", "procfs_hygiene_audit"):
+                    session.agent_cmd("INJECT_SIGKILL")
+                    time.sleep(0.8)
+                    st_b1 = session.agent_cmd("STATUS")
+                    failed = (st_b1["sensor_rm"]["pid"] == 0) and (
+                        st_b1["ctrl_client"]["count"] == 0
+                        or (st_b1.get("client_status") or {}).get("crashed", False)
+                    )
+                elif sc_id == "sigsegv_resmgr":
+                    session.agent_cmd("INJECT_SIGSEGV")
+                    time.sleep(0.8)
+                    st_b1 = session.agent_cmd("STATUS")
+                    failed = (st_b1["sensor_rm"]["pid"] == 0) and (
+                        st_b1["ctrl_client"]["count"] == 0
+                        or (st_b1.get("client_status") or {}).get("crashed", False)
+                    )
+                else:  # heartbeat_deadlock
+                    hb_before = (st_b0.get("frame") or {}).get("hb", 0)
+                    session.agent_cmd("INJECT_DEADLOCK")
+                    time.sleep(1.5)
+                    st_b1 = session.agent_cmd("STATUS")
+                    failed = (
+                        st_b1["ham"]["count"] == 0
+                        and st_b1["sensor_rm"]["pid"] == st_b0["sensor_rm"]["pid"]
+                        and (st_b1.get("frame") or {}).get("hb", 0) == hb_before
+                    )
+                if failed:
+                    fail_count += 1
+                last_st = st_b1
 
-            print(f"[baseline] {sc_id}: unguarded_failed={failed} (rm_pid={st_b1['sensor_rm']['pid']})", flush=True)
-            baseline_failures[sc_id] = trials_per_scenario if failed else 0
+            print(
+                f"[baseline] {sc_id}: unguarded_failed={fail_count}/{trials_per_scenario} "
+                f"(rm_pid={last_st['sensor_rm']['pid']})",
+                flush=True,
+            )
+            baseline_failures[sc_id] = fail_count
             baseline_samples.append(
                 {
                     "scenario": sc_id,
-                    "unguarded_failed": failed,
-                    "rm_pid_after": st_b1["sensor_rm"]["pid"],
-                    "client_crashed": (st_b1.get("client_status") or {}).get("crashed", True),
-                    "ham_present": st_b1["proc_ham"],
+                    "trials_executed": trials_per_scenario,
+                    "unguarded_failed_count": fail_count,
+                    "unguarded_failed": (fail_count == trials_per_scenario),
+                    "rm_pid_after": last_st["sensor_rm"]["pid"],
+                    "client_crashed": (last_st.get("client_status") or {}).get("crashed", True),
+                    "ham_present": last_st["proc_ham"],
                 }
             )
 
@@ -175,7 +193,9 @@ def run_full_proof_suite(
                     "phase": phase,
                     "detail": detail,
                     "ham_pid": st["ham"]["pid"],
+                    "ham_threads": st["ham"]["threads"],
                     "guardian_pid": st["ham_guardian"]["pid"],
+                    "guardian_threads": st["ham_guardian"]["threads"],
                     "rm_pid": st["sensor_rm"]["pid"],
                     "fallback_pid": st["fallback_ctl"]["pid"],
                     "client_pid": st["ctrl_client"]["pid"],
@@ -186,10 +206,26 @@ def run_full_proof_suite(
                 }
             )
 
-        # 1. SIGKILL Resource Manager (10 trials)
+        # Verify POSIX read() handler (MsgReply fix), TCP auth, and opt-in -F devctl gating on real QNX 8.0
+        session.sh(
+            "slay -f aegis_sensor_rm 2>/dev/null; "
+            "/system/bin/aegis_sensor_rm -U -p /dev/aegis/telemetry -i 1000 >/tmp/rm_no_f.log 2>&1 & sleep 0.7"
+        )
+        no_f_resp = session.agent_cmd("INJECT_SIGSEGV")
         session.bootstrap_stack(managed=True, max_restarts=50)
         st = _wait_for_rm_change(session, 0, timeout=10.0)
         initial_client_fds = st["ctrl_client"]["fds"]
+
+        read_probe = session.sh_clean("cat /dev/aegis/telemetry")
+        unauth_resp = session.raw_agent_cmd("INJECT_SIGKILL")
+        security_checks = {
+            "io_read_valid_json": ("\"mode\":\"PRIMARY\"" in read_probe and "\"magic\":2925613057" in read_probe),
+            "tcp_unauth_rejected": (unauth_resp.get("ok") is False and unauth_resp.get("error") == "unauthorized"),
+            "fault_inject_optin_enforced": (no_f_resp.get("ok") is False and no_f_resp.get("rc") == 1),
+            "agent_auth_enabled": bool(st.get("auth_enabled")),
+        }
+        print(f"[hardening] {security_checks}", flush=True)
+
         record_event("sigkill_resmgr", 0, "boot_healthy", st, "QNX 8.0 HAM + Guardian + Primary RM + HA Client healthy")
         sc1_results = []
         for t in range(1, trials_per_scenario + 1):
@@ -206,9 +242,24 @@ def run_full_proof_suite(
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
             )
-            sc1_results.append({"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0), "fd_preserved": cli.get("fd_preserved", False)})
+            sc1_results.append(
+                {
+                    "trial": t,
+                    "passed": ok,
+                    "old_pid": old_pid,
+                    "new_pid": st["sensor_rm"]["pid"],
+                    "reopens": cli.get("reopen_count", 0),
+                    "fd_preserved": cli.get("fd_preserved", False),
+                }
+            )
             if t <= 2 or not ok:
-                record_event("sigkill_resmgr", t, "recovered" if ok else "failed", st, f"SIGKILL {old_pid} -> HAM restarted {st['sensor_rm']['pid']}")
+                record_event(
+                    "sigkill_resmgr",
+                    t,
+                    "recovered" if ok else "failed",
+                    st,
+                    f"SIGKILL {old_pid} -> HAM restarted {st['sensor_rm']['pid']}",
+                )
         print(f"[1/6] sigkill_resmgr: {sum(1 for r in sc1_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
@@ -239,9 +290,17 @@ def run_full_proof_suite(
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
             )
-            sc2_results.append({"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)})
+            sc2_results.append(
+                {"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)}
+            )
             if t <= 2 or not ok:
-                record_event("sigsegv_resmgr", t, "recovered" if ok else "failed", st, f"devctl(SIGSEGV) {old_pid} -> HAM restarted {st['sensor_rm']['pid']}")
+                record_event(
+                    "sigsegv_resmgr",
+                    t,
+                    "recovered" if ok else "failed",
+                    st,
+                    f"devctl(SIGSEGV) {old_pid} -> HAM restarted {st['sensor_rm']['pid']}",
+                )
         print(f"[2/6] sigsegv_resmgr: {sum(1 for r in sc2_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
@@ -272,9 +331,17 @@ def run_full_proof_suite(
                 and cli.get("fd_preserved", False)
                 and cli.get("reopen_count", 0) > old_reopens
             )
-            sc3_results.append({"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)})
+            sc3_results.append(
+                {"trial": t, "passed": ok, "old_pid": old_pid, "new_pid": st["sensor_rm"]["pid"], "reopens": cli.get("reopen_count", 0)}
+            )
             if t <= 2 or not ok:
-                record_event("heartbeat_deadlock", t, "recovered" if ok else "failed", st, f"CONDHBEATMISSEDHIGH killed frozen {old_pid} -> restarted {st['sensor_rm']['pid']}")
+                record_event(
+                    "heartbeat_deadlock",
+                    t,
+                    "recovered" if ok else "failed",
+                    st,
+                    f"CONDHBEATMISSEDHIGH killed frozen {old_pid} -> restarted {st['sensor_rm']['pid']}",
+                )
         print(f"[3/6] heartbeat_deadlock: {sum(1 for r in sc3_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
@@ -299,15 +366,16 @@ def run_full_proof_suite(
         for t in range(1, trials_per_scenario + 1):
             if t > 1:
                 st = _reset_primary_only(session, max_restarts=1)
-            # Gen 1 crash -> HAM restarts gen 2 (armed for escalation because gen 2 > max_restarts=1)
             p1 = st["sensor_rm"]["pid"]
             session.agent_cmd("INJECT_SIGKILL")
             st = _wait_for_rm_change(session, p1, timeout=10.0)
-            # Gen 2 crash -> HAM executes aegis_fallback_ctl on /dev/aegis/telemetry!
             session.agent_cmd("INJECT_SIGKILL")
             st = _wait_for_fallback(session, timeout=10.0)
             cli = st.get("client_status") or {}
             frame = st.get("frame") or {}
+            if t == 1:
+                fb_read = session.sh_clean("cat /dev/aegis/telemetry")
+                security_checks["fallback_io_read_valid_json"] = "\"mode\":\"SAFE_FALLBACK\"" in fb_read
             ok = (
                 st["fallback_ctl"]["pid"] > 0
                 and st["sensor_rm"]["count"] == 0
@@ -327,7 +395,13 @@ def run_full_proof_suite(
                 }
             )
             if t <= 2 or not ok:
-                record_event("crash_loop_escalation", t, "escalated" if ok else "failed", st, f"Budget exhausted -> ham_action_execute(aegis_fallback_ctl pid={st['fallback_ctl']['pid']})")
+                record_event(
+                    "crash_loop_escalation",
+                    t,
+                    "escalated" if ok else "failed",
+                    st,
+                    f"Budget exhausted -> ham_action_execute(aegis_fallback_ctl pid={st['fallback_ctl']['pid']})",
+                )
         print(f"[4/6] crash_loop_escalation: {sum(1 for r in sc4_results if r['passed'])}/{trials_per_scenario}", flush=True)
         scenarios_out.append(
             {
@@ -360,7 +434,6 @@ def run_full_proof_suite(
                 and st["ham_guardian"]["pid"] > 0
                 and st["ham_guardian"]["pid"] != old_guard
             )
-            # Now prove the resurrected HAM still recovers a SIGKILL'd Resource Manager!
             old_rm = st["sensor_rm"]["pid"]
             session.agent_cmd("INJECT_SIGKILL")
             st = _wait_for_rm_change(session, old_rm, timeout=10.0)
@@ -470,6 +543,7 @@ def run_full_proof_suite(
                 "QNX Non-Commercial License v7 Section 4.6(i) compliant: records functional "
                 "application recovery counts only; zero QNX OS latency benchmarks or OS comparisons."
             ),
+            "security_checks": security_checks,
             "initial_client_fds": initial_client_fds,
             "total_trials": total_trials,
             "total_managed_passed": total_managed_passed,
@@ -480,15 +554,15 @@ def run_full_proof_suite(
             "scenarios": scenarios_out,
         }
 
-        (root / "proof_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-        (root / "recorded_timeline.json").write_text(json.dumps(timeline_events, indent=2) + "\n", encoding="utf-8")
+        (root / "proof_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
+        (root / "recorded_timeline.json").write_text(json.dumps(timeline_events, indent=2) + "\n", encoding="utf-8", newline="\n")
         (root / "target_events.jsonl").write_text(
-            "\n".join(json.dumps(e) for e in target_events) + "\n", encoding="utf-8"
+            "\n".join(json.dumps(e) for e in target_events) + "\n", encoding="utf-8", newline="\n"
         )
-        (root / "ham_daemon_excerpt.log").write_text(ham_log_tail, encoding="utf-8")
-        (root / "qemu_console.log").write_text(session.full_console_text(), encoding="utf-8")
-        (root / "proof-junit.xml").write_text(proof_to_junit_xml(summary), encoding="utf-8")
-        (root / "PROOF_REPORT.md").write_text(proof_to_markdown(summary), encoding="utf-8")
+        (root / "ham_daemon_excerpt.log").write_text(ham_log_tail, encoding="utf-8", newline="\n")
+        (root / "qemu_console.log").write_text(session.full_console_text(), encoding="utf-8", newline="\n")
+        (root / "proof-junit.xml").write_text(proof_to_junit_xml(summary), encoding="utf-8", newline="\n")
+        (root / "PROOF_REPORT.md").write_text(proof_to_markdown(summary), encoding="utf-8", newline="\n")
         write_sha256_manifest(root)
         return summary
     finally:

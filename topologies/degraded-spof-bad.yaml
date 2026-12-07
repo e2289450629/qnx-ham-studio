@@ -7,7 +7,7 @@ metadata:
     SPOF & HAMHBEATMIN audit rules, CI exit code gating, and YAML patch repair.
 
 ham:
-  binary: /usr/sbin/ham
+  binary: /system/bin/ham
   guardian: false
   verbosity: 1
 
@@ -16,7 +16,7 @@ entities:
     name: brake_sensor_rm
     kind: resource_manager
     mount_path: /var/tmp/brake_sensor
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_sensor_rm
+    binary: /system/bin/aegis_sensor_rm
     args: []
     self_attach: true
     heartbeat:
@@ -41,7 +41,7 @@ entities:
     name: brake_safe_fallback
     kind: fallback
     mount_path: /dev/other/path
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_fallback_ctl
+    binary: /system/bin/aegis_fallback_ctl
     args: []
     self_attach: false
     heartbeat:
@@ -50,7 +50,7 @@ entities:
 
 clients:
   - id: brake_ecu_client
-    binary: /data/home/qnxuser/qnx_ham_studio/aegis_ctrl_client
+    binary: /system/bin/aegis_ctrl_client
     target_entity: brake_sensor_rm
     target_path: /dev/aegis/wrong_path
     use_ha_reopen: false

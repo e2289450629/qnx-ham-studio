@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   host-verification:
     runs-on: ubuntu-latest
@@ -21,7 +24,7 @@ jobs:
       - name: Install qnx-ham-studio host package
         run: pip install -e "./host[dev]"
 
-      - name: Run pytest suite
+      - name: Run pytest suite (functional, security, MCP, A2A, GEO/SEO)
         run: pytest host/tests -v
 
       - name: Audit gold topologies (must pass with exit 0)
@@ -38,10 +41,10 @@ jobs:
           test "$RC" -eq 1
           qnx-ham audit /tmp/repaired.yaml --strict
 
-      - name: Verify C11 scaffold generation
+      - name: Verify hardened C11 scaffold generation
         run: qnx-ham generate topologies/telemetry-ha.yaml --out /tmp/generated-qnx-c11
 
-      - name: Verify QNX 8.0 60-trial evidence bundle and SHA-256 manifest
+      - name: Verify QNX 8.0 proof bundle and SHA-256 manifest
         run: |
           qnx-ham check-evidence evidence/qnx800-x86_64-qemu --junit proof-ci.xml
           (cd evidence/qnx800-x86_64-qemu && sha256sum -c SHA256SUMS.txt)

@@ -23,13 +23,13 @@ Built on QNX OS 8.0's native High Availability Framework (`ham`, Guardian mirror
 
 - **12-Rule QNX 8.0 Static SPOF Auditor (`qnx-ham audit`)**: Validates declarative `ha-topology.yaml` files before building a target image. Catches disabled HAM Guardian mirroring (`HAM001`), sub-`HAMHBEATMIN` (`< 1000 ms`) heartbeat intervals (`HAM002`), inverted low/high miss watermarks (`HAM004`), unmounted `/dev/*` paths (`HAM005`), missing FD-preserving client recovery (`HAM006`), unbounded crash loops (`HAM007`), and broken escalation targets (`HAM008`). Outputs CI exit codes (`0`/`1`), JUnit XML, and an automated unified diff repair patch.
 - **QNX 8.0 C11 Scaffold Generator (`qnx-ham generate`)**: Emits ready-to-compile C11 Resource Manager (`ham_attach_self`, `ham_heartbeat`, `CONDDEATH`, `CONDHBEATMISSEDHIGH`, `ham_action_restart`, `ham_action_notify_signal`, `ham_action_waitfor`) and FD-preserving HA client source (`open` + `dup2`), cross-compilation `Makefile` (`qcc`), and target launch script.
-- **Native QNX 8.0 Microkernel Target Suite (`target/`)**: Four zero-warning C11 binaries compiled for both **`gcc_ntox86_64` (QEMU)** and **`gcc_ntoaarch64le` (Raspberry Pi 5)** using QNX SDP 8.0 + `com.qnx.qnx800.target.os_services.ham`:
-  - `aegis_sensor_rm`: Primary Resource Manager (`/dev/aegis/telemetry`) with worker-thread HAM registration (preventing the `_IO_STAT` vs. `EEXIST` circular wait on `ham_action_waitfor()`).
-  - `aegis_fallback_ctl`: Deterministic zero-output `SAFE_FALLBACK` Resource Manager invoked automatically via `ham_action_execute()` when restart budgets are exhausted.
+- **Native QNX 8.0 Microkernel Target Suite (`target/`)**: Four zero-warning, hardened C11 binaries (`-D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now`) compiled for both **`gcc_ntox86_64` (QEMU)** and **`gcc_ntoaarch64le` (Raspberry Pi 5)** using QNX SDP 8.0 + `com.qnx.qnx800.target.os_services.ham`:
+  - `aegis_sensor_rm`: Primary Resource Manager (`/dev/aegis/telemetry`, mode `0660`) with worker-thread HAM registration (preventing the `_IO_STAT` vs. `EEXIST` circular wait on `ham_action_waitfor()`), `MsgReply()` read handling, `procmgr_ability()` least-privilege spawn/fork denial, and opt-in `-F` + root-only `ConnectClientInfoExt()` gating on chaos `devctl()`s.
+  - `aegis_fallback_ctl`: Deterministic zero-output `SAFE_FALLBACK` Resource Manager invoked automatically via `ham_action_execute()` when restart budgets are exhausted, locked down via `procmgr_ability()` (`PROCMGR_AID_SPAWN` / `FORK` / `PATHSPACE` denied).
   - `aegis_ctrl_client`: Recovery-aware client built on our Apache-2.0 header-only `qnx_ha_client.h` (`dup2` FD-preserving reconnect for QNX 8.0 where legacy QNX 7.1 `libha` is absent).
-  - `ham_studio_agent`: On-target microkernel auditor using `/proc/<pid>/as` (`DCMD_PROC_INFO`) and `ConnectServerInfo()` + TCP `:5555` fault-injection bridge.
-- **Avionics Telemetry Console Web Workbench (`qnx-ham serve`)**: Dual-mode workbench supporting both **Live QNX 8.0 QEMU Control** and **Zero-SDP Offline Replay** of recorded 60-trial captures, live YAML SPOF auditing with one-click repair, C11 preview, and verification report export.
-- **AI Resilience Architect & Agent Skill (`skills/qnx-ham/SKILL.md`)**: Deterministic offline natural-language-to-YAML topology synthesizer (plus optional OpenAI-compatible LLM integration via `QNX_HAM_LLM_API_KEY`) and a structured `SKILL.md` for AI coding agents.
+  - `ham_studio_agent`: On-target microkernel auditor using `/proc/<pid>/as` (`DCMD_PROC_INFO`) and `ConnectServerInfo()` + constant-time token-authenticated TCP `:5555` fault-injection bridge (`-k` / `QNX_HAM_AGENT_TOKEN`) with `SO_RCVTIMEO`/`SO_SNDTIMEO` and `SIGPIPE` protection.
+- **Avionics Telemetry Console Web Workbench & Agent Discovery (`qnx-ham serve` / `qnx-ham mcp`)**: Dual-mode workbench supporting both **Live QNX 8.0 QEMU Control** and **Zero-SDP Offline Replay**, hardened with CSP/security headers, strict YAML schema validation, optional `X-API-Key`/Bearer protection on `/api/live/inject`, plus `/llms.txt`, `/.well-known/agent.json` (A2A Agent Card), and JSON-RPC 2.0 **MCP** (`POST /mcp` & `qnx-ham mcp` stdio).
+- **AI Resilience Architect & Agent Skill (`skills/qnx-ham/SKILL.md`)**: Deterministic offline natural-language-to-YAML topology synthesizer (plus optional HTTPS OpenAI-compatible LLM integration via `QNX_HAM_LLM_API_KEY`) and a structured `SKILL.md` for AI coding agents.
 
 ---
 
@@ -160,21 +160,21 @@ qnx-ham run-proof --trials 10 --vm-dir ~/qnx-vm/qnx800-ham-qemu --out evidence/q
 ### Real QNX OS 8.0 `/tmp/ham.log` Excerpt (Captured from Live QEMU Run)
 
 ```text
-33.109341572s: Ham: Entity aegis_sensor_rm missed heartbeat: severity low
-34.209462788s: Ham: Entity aegis_sensor_rm missed heartbeat: severity high
-34.210483779s: User: aegis_sensor_rm/on_hb_missed_high/log_hb_miss: CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL
-34.210701642s: Ham: Notify signal signum/code/value:9/0/0 to pid: 1314834
-34.212304779s: Ham: Entity "aegis_sensor_rm" with pid: 1314834 died
-34.215378601s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl
-34.215546201s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+35.305225919s: Ham: Entity aegis_sensor_rm missed heartbeat: severity low
+36.305628682s: Ham: Entity aegis_sensor_rm missed heartbeat: severity high
+36.306585137s: User: aegis_sensor_rm/on_hb_missed_high/log_hb_miss: CONDHBEATMISSEDHIGH detected; terminating frozen Resource Manager via SIGKILL
+36.306773904s: Ham: Notify signal signum/code/value:9/0/0 to pid: 3870738
+36.308258464s: Ham: Entity "aegis_sensor_rm" with pid: 3870738 died
+36.311191297s: Ham: Restarted: /system/bin/aegis_sensor_rm -p /dev/aegis/telemetry -e aegis_sensor_rm -i 1000 -l 1 -h 2 -m 50 -f /system/bin/aegis_fallback_ctl -F
+36.311349635s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
 ...
-15.859741549s: Ham: Entity "aegis_sensor_rm" with pid: 1806354 died
-15.860537265s: User: aegis_sensor_rm/on_death/log_escalate: Restart budget exhausted; escalating to safe fallback
-15.860716122s: Ham: Executing: /system/bin/aegis_fallback_ctl -p /dev/aegis/telemetry
-15.863827783s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
+16.169683496s: Ham: Entity "aegis_sensor_rm" with pid: 4370450 died
+16.170497542s: User: aegis_sensor_rm/on_death/log_escalate: Restart budget exhausted; escalating to safe fallback
+16.170662607s: Ham: Executing: /system/bin/aegis_fallback_ctl -p /dev/aegis/telemetry
+16.173686718s: Ham: Waiting for /dev/aegis/telemetry for 5000 milliseconds
 ```
 
-And across all 10 `kill_ham_guardian` trials, killing HAM itself relayed supervision continuously across Guardian promotions (`1884162 -> 1892372 -> 1933314 -> 1945620 -> 1953794 -> 1962004 -> 1970178 -> 1978388 -> 1986562 -> 1994772 -> 2002946`), with every promoted HAM immediately restarting a freshly killed Resource Manager while `aegis_ctrl_client` remained alive with `orig_fd == cur_fd == 3` and `fds == 4`.
+And across all 10 `kill_ham_guardian` trials (120 live trials total: 60 individual unguarded baseline trials + 60 managed trials), killing HAM itself relayed supervision continuously across Guardian promotions (`4448258 -> 4456468 -> 4497410 -> 4509716 -> 4517890 -> 4526100 -> 4534274 -> 4542484 -> 4550658 -> 4558868 -> 4567042`), with every promoted HAM immediately restarting a freshly killed Resource Manager while `aegis_ctrl_client` remained alive with `orig_fd == cur_fd == 3` and `fds == 4`. Live target hardening assertions (`io_read` `MsgReply` JSON on primary and `SAFE_FALLBACK`, unauthenticated TCP rejection, and opt-in `-F` enforcement returning `EPERM` when omitted) all passed (`5/5 True` in `proof_summary.json`).
 
 ---
 
@@ -191,10 +191,24 @@ And across all 10 `kill_ham_guardian` trials, killing HAM itself relayed supervi
 
 ---
 
-## Companion Codelab & AI Agent Skill
+## Companion Codelab, Security & Agent Discovery
 
 - **QNX Codelab:** [codelab/self-healing-resource-managers-qnx8/self-healing-resource-managers-qnx8.md](codelab/self-healing-resource-managers-qnx8/self-healing-resource-managers-qnx8.md) (prepared for `github.com/qnx/codelabs` PR).
-- **AI Agent Skill:** [skills/qnx-ham/SKILL.md](skills/qnx-ham/SKILL.md) exposes verified `qnx-ham` CLI commands to Claude Code, Codex, and Antigravity agents.
+- **AI Agent Discovery & GEO/AEO:**
+  - **Agent Skill:** [skills/qnx-ham/SKILL.md](skills/qnx-ham/SKILL.md) exposes verified `qnx-ham` CLI commands to Claude Code, Codex, and Antigravity agents.
+  - **Model Context Protocol (MCP):** Run `qnx-ham mcp` (stdio) or `POST /mcp` (Streamable HTTP JSON-RPC 2.0) for `audit_topology`, `generate_scaffold`, `synthesize_topology`, `get_proof_evidence`, and topology/evidence resources.
+  - **A2A Agent Card:** `GET /.well-known/agent.json` (alias `/.well-known/agent-card.json`) + enriched `/openapi.json`.
+  - **LLMs / Answer Engine Guide:** [llms.txt](llms.txt) (served at `/llms.txt`) plus JSON-LD (`SoftwareApplication` & `FAQPage`) and OpenGraph metadata in `web/index.html`.
+- **Security Hardening Summary:** Target C11 binaries build with PIE, Full RELRO, stack-protector-strong, and `_FORTIFY_SOURCE=2`; Resource Managers drop unneeded QNX abilities via `procmgr_ability()` and require explicit `-F` + root `ConnectClientInfoExt()` for fault injection; `ham_studio_agent` requires constant-time token auth (`-k` / `QNX_HAM_AGENT_TOKEN`) for TCP chaos injection; `qnx-ham check-evidence` verifies every digest in `SHA256SUMS.txt`.
+
+## Frequently Asked Questions (FAQ)
+
+- **Why does QNX-HAM Studio ship `qnx_ha_client.h` instead of linking `-lha`?**
+  QNX SDP 8.0 includes `ham` and `libham` (`com.qnx.qnx800.target.os_services.ham`), while legacy QNX 7.1 `libha` is absent. `target/include/qnx_ha_client.h` provides an Apache-2.0, zero-dependency `open()` + `dup2()` FD-preserving recovery wrapper verified via `ConnectServerInfo()` to keep client FD counts constant (`0` leaks).
+- **Why does `HAM002` enforce `heartbeat.interval_ms >= 1000`?**
+  QNX OS 8.0 `<ha/ham.h>` defines `#define HAMHBEATMIN 1000000000UL` (`1000 ms`); passing smaller periods to `ham_attach_self()` fails with `EINVAL`.
+- **What happens if `/system/bin/ham` itself is killed with `SIGKILL`?**
+  HAM mirrors its state to its built-in Guardian process (`DCMD_HAM_GUARDATTACH`). On `SIGKILL`, the Guardian immediately promotes to become the new HAM daemon, spawns a fresh Guardian mirror, and continues recovering Resource Managers without interruption.
 
 ## License
 

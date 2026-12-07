@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import urllib.parse
 import urllib.request
 from typing import Any
 
 import yaml
 
 from .auditor import AuditReport, audit_topology
-from .schema import TopologySpec, load_topology_text
-
+from .schema import load_topology_text
 
 DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
     "medical": {
@@ -23,7 +24,7 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "hb_interval": 1000,
         "hb_low": 1,
         "hb_high": 2,
-        "description": "Medical patient-monitor vital signs Resource Manager with QNX 8.0 HAM + HA-reopen failsafe.",
+        "description": "Medical patient-monitor vital signs Resource Manager with QNX 8.0 HAM + FD-preserving HA-reopen failsafe.",
     },
     "automotive": {
         "name": "adas-perception-ha",
@@ -45,9 +46,31 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "hb_interval": 1000,
         "hb_low": 1,
         "hb_high": 2,
-        "description": "Industrial robot joint Resource Manager protected by HAM Guardian and HA-reopen recovery.",
+        "description": "Industrial robot joint Resource Manager protected by HAM Guardian and FD-preserving HA-reopen recovery.",
     },
 }
+
+
+def validate_llm_base_url(api_url: str) -> str:
+    """Block SSRF schemes (file://, gopher://) and link-local cloud metadata endpoints."""
+    parsed = urllib.parse.urlparse(api_url)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError("QNX_HAM_LLM_BASE_URL must include a valid hostname.")
+    if parsed.scheme == "http":
+        if host not in ("localhost", "127.0.0.1", "::1"):
+            raise ValueError("Plaintext http:// is only allowed for localhost/127.0.0.1 LLM endpoints; use https://.")
+    elif parsed.scheme != "https":
+        raise ValueError(f"Disallowed URL scheme in QNX_HAM_LLM_BASE_URL: {parsed.scheme!r}")
+
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast:
+            raise ValueError(f"Disallowed link-local or multicast LLM endpoint IP: {host}")
+    except ValueError as exc:
+        if "Disallowed" in str(exc):
+            raise
+    return api_url
 
 
 def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
@@ -62,7 +85,8 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
 
     if api_key:
         try:
-            yaml_text = _call_llm_for_yaml(prompt, api_url, api_key, model)
+            safe_url = validate_llm_base_url(api_url)
+            yaml_text = _call_llm_for_yaml(prompt, safe_url, api_key, model)
             spec = load_topology_text(yaml_text)
             audit = audit_topology(spec, yaml_text)
             return {
@@ -95,7 +119,7 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
             "description": tpl["description"],
         },
         "ham": {
-            "binary": "/sbin/ham",
+            "binary": "/system/bin/ham",
             "guardian": True,
             "verbosity": 2,
         },
@@ -105,7 +129,7 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
                 "name": tpl["rm_id"],
                 "kind": "resource_manager",
                 "mount_path": tpl["mount_path"],
-                "binary": "/tmp/qnx_ham_studio/aegis_sensor_rm",
+                "binary": "/system/bin/aegis_sensor_rm",
                 "args": ["-p", tpl["mount_path"], "-i", str(tpl["hb_interval"])],
                 "self_attach": True,
                 "heartbeat": {
@@ -136,8 +160,8 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
                 "name": tpl["fb_id"],
                 "kind": "fallback",
                 "mount_path": tpl["mount_path"],
-                "binary": "/tmp/qnx_ham_studio/aegis_fallback_ctl",
-                "args": ["-p", tpl["mount_path"], "--safe-mode"],
+                "binary": "/system/bin/aegis_fallback_ctl",
+                "args": ["-p", tpl["mount_path"]],
                 "self_attach": False,
                 "heartbeat": {"enabled": False},
                 "recovery": {},
@@ -146,7 +170,7 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
         "clients": [
             {
                 "id": tpl["client_id"],
-                "binary": "/tmp/qnx_ham_studio/aegis_ctrl_client",
+                "binary": "/system/bin/aegis_ctrl_client",
                 "target_entity": tpl["rm_id"],
                 "target_path": tpl["mount_path"],
                 "use_ha_reopen": True,
@@ -178,7 +202,7 @@ def synthesize_topology_from_prompt(prompt: str) -> dict[str, Any]:
         "summary": (
             f"Generated verified QNX 8.0 topology '{tpl['name']}' with HAM Guardian, "
             f"CONDHBEATMISSEDHIGH deadlock recovery, fallback '{tpl['fb_id']}', "
-            f"and libha client '{tpl['client_id']}' (0 errors, 0 warnings)."
+            f"and FD-preserving HA-reopen client '{tpl['client_id']}' (0 errors, 0 warnings)."
         ),
     }
 
@@ -188,7 +212,7 @@ def explain_audit_report(report: AuditReport) -> dict[str, Any]:
     if report.passed and report.warning_count == 0:
         return {
             "verdict": "RESILIENT",
-            "headline": f"Topology '{report.topology_name}' passed all 12 QNX 8.0 HAM & libha resilience rules.",
+            "headline": f"Topology '{report.topology_name}' passed all 12 QNX 8.0 HAM & HA-reopen resilience rules.",
             "priorities": [],
         }
 
@@ -223,11 +247,13 @@ def _call_llm_for_yaml(prompt: str, api_url: str, api_key: str, model: str) -> s
                 "content": (
                     "You are a QNX OS 8.0 High Availability Manager architect. "
                     "Output ONLY raw valid YAML conforming to apiVersion: qnx-ham-studio/v1 "
-                    "with ham.guardian: true, a resource_manager entity with heartbeat enabled, "
-                    "a matching fallback entity, and a client with use_libha: true."
+                    "with ham.binary: /system/bin/ham, ham.guardian: true, a resource_manager entity "
+                    "mounted under /dev/* with heartbeat.enabled: true and heartbeat.interval_ms >= 1000 "
+                    "(QNX 8.0 HAMHBEATMIN), low_missed < high_missed (e.g., 1 and 2), bounded max_restarts (2), "
+                    "a matching fallback entity on the same mount_path, and a client with use_ha_reopen: true."
                 ),
             },
-            {"role": "user", "content": prompt},
+            {"role": "user", "content": prompt[:2000]},
         ],
     }
     req = urllib.request.Request(

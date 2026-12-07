@@ -3,19 +3,23 @@
  *
  * Launched automatically by HAM via ham_action_execute() when the primary
  * telemetry Resource Manager exhausts its bounded restart budget. Attaches the
- * exact same /dev/aegis/telemetry path and serves deterministic SAFE_FALLBACK
+ * exact same /dev/aegis/telemetry path, locks down unneeded QNX microkernel
+ * abilities via procmgr_ability(), and serves deterministic SAFE_FALLBACK
  * zero-output frames so HA clients fail over without crashing.
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
+#include <ctype.h>
 #include <errno.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/iofunc.h>
 #include <sys/dispatch.h>
+#include <sys/iofunc.h>
+#include <sys/neutrino.h>
+#include <sys/procmgr.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,6 +28,38 @@
 static volatile sig_atomic_t g_running = 1;
 static volatile uint32_t g_seq = 0;
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
+
+static int is_safe_abs_path(const char *s) {
+    if (s == NULL || s[0] != '/' || strstr(s, "..") != NULL) {
+        return 0;
+    }
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (!(isalnum(*p) || *p == '/' || *p == '_' || *p == '-' || *p == '.')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void fputs_json_escaped(FILE *fp, const char *s) {
+    if (s == NULL) {
+        return;
+    }
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', fp);
+            fputc((int)*p, fp);
+        } else if (*p == '\n') {
+            fputs("\\n", fp);
+        } else if (*p == '\r') {
+            fputs("\\r", fp);
+        } else if (*p < 0x20U) {
+            fprintf(fp, "\\u%04x", (unsigned)*p);
+        } else {
+            fputc((int)*p, fp);
+        }
+    }
+}
 
 static void append_event(const char *event, const char *detail) {
     FILE *fp = fopen(AEGIS_EVENT_LOG, "a");
@@ -34,12 +70,14 @@ static void append_event(const char *event, const char *detail) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     fprintf(
         fp,
-        "{\"ts_s\":%ld,\"component\":\"aegis_fallback_ctl\",\"pid\":%d,\"gen\":0,\"event\":\"%s\",\"detail\":\"%s\"}\n",
+        "{\"ts_s\":%ld,\"component\":\"aegis_fallback_ctl\",\"pid\":%d,\"gen\":0,\"event\":\"",
         (long)ts.tv_sec,
-        (int)getpid(),
-        event,
-        detail ? detail : ""
+        (int)getpid()
     );
+    fputs_json_escaped(fp, event ? event : "");
+    fputs("\",\"detail\":\"", fp);
+    fputs_json_escaped(fp, detail ? detail : "");
+    fputs("\"}\n", fp);
     fclose(fp);
 }
 
@@ -65,6 +103,9 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if (status != EOK) {
         return status;
     }
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
     aegis_telemetry_frame_t frame;
     fill_safe_frame(&frame);
     char text[256];
@@ -80,17 +121,23 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if (len < 0) {
         return EIO;
     }
+    if (len >= (int)sizeof(text)) {
+        len = (int)sizeof(text) - 1;
+    }
     if (iocb->offset >= len) {
         iocb->offset = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
-    size_t avail = (size_t)(len - iocb->offset);
+    off_t prev_offset = iocb->offset;
+    size_t avail = (size_t)(len - prev_offset);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
-    SETIOV(ctp->iov, text + iocb->offset, nbytes);
     iocb->offset += (off_t)nbytes;
-    _IO_SET_READ_NBYTES(ctp, nbytes);
-    return _RESMGR_NPARTS(1);
+    /* Reply directly while stack buffer 'text' is still live (prevents dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev_offset, nbytes) == -1) {
+        return errno;
+    }
+    return _RESMGR_NOREPLY;
 }
 
 static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb) {
@@ -100,9 +147,12 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
         return status;
     }
     if (msg->i.dcmd == DCMD_AEGIS_GET_FRAME) {
+        if (sizeof(msg->o) + sizeof(aegis_telemetry_frame_t) > (size_t)ctp->msg_max_size) {
+            return EMSGSIZE;
+        }
+        memset(&msg->o, 0, sizeof(msg->o));
         aegis_telemetry_frame_t *out = (aegis_telemetry_frame_t *)_DEVCTL_DATA(msg->o);
         fill_safe_frame(out);
-        memset(&msg->o, 0, sizeof(msg->o));
         msg->o.ret_val = 0;
         msg->o.nbytes = sizeof(*out);
         return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + sizeof(*out));
@@ -113,13 +163,18 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
 int main(int argc, char **argv) {
     int opt;
     while ((opt = getopt(argc, argv, "p:")) != -1) {
-        if (opt == 'p') {
+        if (opt == 'p' && is_safe_abs_path(optarg)) {
             snprintf(g_mount_path, sizeof(g_mount_path), "%s", optarg);
         }
     }
 
-    signal(SIGTERM, handle_sigterm);
-    signal(SIGINT, handle_sigterm);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sigterm;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
 
     dispatch_t *dpp = dispatch_create();
     if (dpp == NULL) {
@@ -138,7 +193,7 @@ int main(int argc, char **argv) {
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     io_funcs.devctl = io_devctl_handler;
-    iofunc_attr_init(&attr, S_IFNAM | 0666, 0, 0);
+    iofunc_attr_init(&attr, S_IFNAM | 0644, 0, 0);
 
     int id = resmgr_attach(dpp, &rattr, g_mount_path, _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr);
     if (id == -1) {
@@ -146,9 +201,23 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
+    /* Least-privilege QNX 8.0 lockdown: deny spawn, fork, and further pathspace attaches */
+    (void)procmgr_ability(
+        0,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
+        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_PATHSPACE,
+        PROCMGR_AID_EOL
+    );
+
     append_event("fallback_active", "HAM escalated to safe-mode fallback Resource Manager");
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
+    if (ctp == NULL) {
+        perror("dispatch_context_alloc");
+        resmgr_detach(dpp, id, 0);
+        return EXIT_FAILURE;
+    }
     while (g_running) {
         ctp = dispatch_block(ctp);
         if (ctp == NULL) {

@@ -1,0 +1,284 @@
+"""Zero-dependency Model Context Protocol (MCP) JSON-RPC 2.0 server (stdio + Streamable HTTP)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .ai_advisor import explain_audit_report, synthesize_topology_from_prompt
+from .auditor import audit_topology
+from .codegen import (
+    generate_client_scaffold,
+    generate_config_header,
+    generate_launch_script,
+    generate_makefile,
+    generate_resmgr_scaffold,
+)
+from .reports import verify_sha256_manifest
+from .schema import load_topology_text
+
+MCP_PROTOCOL_VERSION = "2025-03-26"
+
+MCP_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "audit_topology",
+        "description": (
+            "Run QNX-HAM Studio's 12-rule QNX OS 8.0 HAM & HA-reopen static SPOF auditor "
+            "(HAM001-HAM012, including HAMHBEATMIN >= 1000ms) and return findings plus a unified YAML repair diff."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "yaml_text": {
+                    "type": "string",
+                    "description": "Raw YAML text conforming to apiVersion: qnx-ham-studio/v1.",
+                }
+            },
+            "required": ["yaml_text"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "generate_scaffold",
+        "description": (
+            "Generate hardened QNX OS 8.0 C11 Resource Manager (libham), FD-preserving HA client (dup2), "
+            "header config, cross-compilation Makefile (qcc), and target launch script from a validated YAML topology."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "yaml_text": {
+                    "type": "string",
+                    "description": "Raw YAML text conforming to apiVersion: qnx-ham-studio/v1.",
+                }
+            },
+            "required": ["yaml_text"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "synthesize_topology",
+        "description": (
+            "Synthesize a QNX OS 8.0 HAM-compliant ha-topology.yaml from a natural-language resilience requirement "
+            "(medical, automotive, robotics, or general microkernel Resource Manager)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {
+                    "type": "string",
+                    "description": "Natural-language resilience specification (max 2000 chars).",
+                }
+            },
+            "required": ["prompt"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_proof_evidence",
+        "description": (
+            "Return the recorded QNX OS 8.0 QEMU 60-trial functional fault-injection proof summary "
+            "together with live SHA256SUMS.txt cryptographic integrity verification."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+def _jsonrpc_error(req_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _jsonrpc_result(req_id: Any, result: Any) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+
+def _list_resources(repo_root: Path) -> list[dict[str, Any]]:
+    resources: list[dict[str, Any]] = [
+        {
+            "uri": "qnx-ham://llms.txt",
+            "name": "QNX-HAM Studio LLMs Guide",
+            "description": "Machine-readable architectural summary, QNX 8.0 APIs, and CLI reference.",
+            "mimeType": "text/plain",
+        },
+        {
+            "uri": "qnx-ham://evidence/summary",
+            "name": "QNX 8.0 60-Trial Proof Summary",
+            "description": "Recorded QNX OS 8.0 QEMU fault-injection verification summary JSON.",
+            "mimeType": "application/json",
+        },
+    ]
+    topo_dir = repo_root / "topologies"
+    if topo_dir.exists():
+        for p in sorted(topo_dir.glob("*.yaml")):
+            resources.append(
+                {
+                    "uri": f"qnx-ham://topologies/{p.name}",
+                    "name": f"Topology: {p.name}",
+                    "description": f"Declarative QNX 8.0 HA topology ({p.name}).",
+                    "mimeType": "application/yaml",
+                }
+            )
+    return resources
+
+
+def _read_resource(repo_root: Path, uri: str) -> dict[str, Any]:
+    if uri == "qnx-ham://llms.txt":
+        p = repo_root / "llms.txt"
+        if not p.is_file():
+            raise FileNotFoundError("llms.txt not found")
+        return {"contents": [{"uri": uri, "mimeType": "text/plain", "text": p.read_text(encoding="utf-8")}]}
+
+    if uri == "qnx-ham://evidence/summary":
+        p = repo_root / "evidence" / "qnx800-x86_64-qemu" / "proof_summary.json"
+        if not p.is_file():
+            raise FileNotFoundError("proof_summary.json not found")
+        return {"contents": [{"uri": uri, "mimeType": "application/json", "text": p.read_text(encoding="utf-8")}]}
+
+    prefix = "qnx-ham://topologies/"
+    if uri.startswith(prefix):
+        name = uri[len(prefix):]
+        if "/" in name or "\\" in name or ".." in name or not name.endswith(".yaml"):
+            raise ValueError(f"Invalid topology resource URI: {uri}")
+        topo_dir = (repo_root / "topologies").resolve()
+        target = (topo_dir / name).resolve()
+        if not target.is_relative_to(topo_dir) or not target.is_file():
+            raise FileNotFoundError(f"Topology not found: {name}")
+        return {"contents": [{"uri": uri, "mimeType": "application/yaml", "text": target.read_text(encoding="utf-8")}]}
+
+    raise FileNotFoundError(f"Unknown MCP resource URI: {uri}")
+
+
+def _call_tool(repo_root: Path, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    try:
+        if name == "audit_topology":
+            yaml_text = str(arguments.get("yaml_text", ""))
+            spec = load_topology_text(yaml_text)
+            report = audit_topology(spec, yaml_text)
+            payload = {"report": report.to_dict(), "advice": explain_audit_report(report)}
+            return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
+
+        if name == "generate_scaffold":
+            yaml_text = str(arguments.get("yaml_text", ""))
+            spec = load_topology_text(yaml_text)
+            if not spec.entities:
+                raise ValueError("Topology defines no entities.")
+            rm_id = next((e.id for e in spec.entities if e.kind == "resource_manager"), spec.entities[0].id)
+            cli_id = spec.clients[0].id if spec.clients else "aegis_ctrl_client"
+            payload = {
+                "topology": spec.metadata.name,
+                "files": {
+                    "ham_generated_config.h": generate_config_header(spec),
+                    f"{rm_id}.c": generate_resmgr_scaffold(spec),
+                    f"{cli_id}.c": generate_client_scaffold(spec),
+                    "Makefile": generate_makefile(spec),
+                    "launch_qnx_ham.sh": generate_launch_script(spec),
+                },
+            }
+            return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
+
+        if name == "synthesize_topology":
+            prompt = str(arguments.get("prompt", "")).strip()
+            if not prompt:
+                raise ValueError("Prompt must not be empty.")
+            if len(prompt) > 2000:
+                raise ValueError("Prompt exceeds maximum length (2000 chars).")
+            payload = synthesize_topology_from_prompt(prompt)
+            return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
+
+        if name == "get_proof_evidence":
+            ev_dir = repo_root / "evidence" / "qnx800-x86_64-qemu"
+            summary_path = ev_dir / "proof_summary.json"
+            summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.is_file() else None
+            sha_ok, sha_errors = verify_sha256_manifest(ev_dir)
+            payload = {
+                "sha256_verified": sha_ok,
+                "sha256_errors": sha_errors,
+                "summary": summary,
+            }
+            return {"content": [{"type": "text", "text": json.dumps(payload, indent=2)}], "isError": False}
+
+        raise KeyError(f"Unknown MCP tool: {name}")
+    except Exception as exc:
+        return {"content": [{"type": "text", "text": json.dumps({"error": str(exc)})}], "isError": True}
+
+
+def handle_mcp_request(repo_root: Path, message: dict[str, Any]) -> dict[str, Any] | None:
+    """Process one JSON-RPC 2.0 MCP message and return the response dict (or None for notifications)."""
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        return _jsonrpc_error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid JSON-RPC 2.0 request")
+
+    req_id = message.get("id")
+    method = message.get("method")
+    params = message.get("params") or {}
+    if not isinstance(params, dict):
+        return _jsonrpc_error(req_id, -32602, "params must be a JSON object")
+
+    if method == "notifications/initialized":
+        return None
+    if method == "ping":
+        return _jsonrpc_result(req_id, {})
+    if method == "initialize":
+        return _jsonrpc_result(
+            req_id,
+            {
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {
+                    "tools": {"listChanged": False},
+                    "resources": {"subscribe": False, "listChanged": False},
+                },
+                "serverInfo": {"name": "qnx-ham-studio", "version": __version__},
+                "instructions": (
+                    "Audit QNX OS 8.0 HAM topologies (HAM001-HAM012), generate hardened C11 scaffolds, "
+                    "synthesize ha-topology.yaml specs, and inspect SHA-256 verified 60-trial proof evidence. "
+                    "Never emit QNX OS latency benchmarks (QDL v7 Section 4.6(i))."
+                ),
+            },
+        )
+    if method == "tools/list":
+        return _jsonrpc_result(req_id, {"tools": MCP_TOOLS})
+    if method == "tools/call":
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
+            return _jsonrpc_error(req_id, -32602, "tools/call requires string 'name' and object 'arguments'")
+        return _jsonrpc_result(req_id, _call_tool(repo_root, tool_name, arguments))
+    if method == "resources/list":
+        return _jsonrpc_result(req_id, {"resources": _list_resources(repo_root)})
+    if method == "resources/read":
+        uri = params.get("uri")
+        if not isinstance(uri, str):
+            return _jsonrpc_error(req_id, -32602, "resources/read requires string 'uri'")
+        try:
+            return _jsonrpc_result(req_id, _read_resource(repo_root, uri))
+        except Exception as exc:
+            return _jsonrpc_error(req_id, -32002, str(exc))
+
+    return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
+
+
+def serve_stdio(repo_root: Path) -> int:
+    """Run the MCP JSON-RPC 2.0 server over stdin/stdout (newline-delimited JSON)."""
+    for line in sys.stdin:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            msg = json.loads(text)
+        except json.JSONDecodeError as exc:
+            resp = _jsonrpc_error(None, -32700, f"Parse error: {exc}")
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+            continue
+        resp = handle_mcp_request(repo_root, msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+    return 0

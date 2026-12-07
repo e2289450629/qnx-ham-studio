@@ -3,10 +3,11 @@
  *
  * Uses native QNX OS 8.0 APIs:
  *   - /proc/<pid>/as + devctl(DCMD_PROC_INFO) for microkernel process inspection
- *   - /proc/<pid>/fd directory scan for FD leak verification
+ *   - ConnectServerInfo() syscall for open-FD leak verification
  *   - /proc/ham presence check & HAM Guardian resurrection verification
  *   - Native devctl() fault injection (DCMD_AEGIS_FREEZE_HB, DCMD_AEGIS_TRIGGER_SEGV)
- *   - TCP JSON-Lines server (:5555) + one-shot CLI mode for serial / CI automation
+ *   - Hardened TCP JSON-Lines server (:5555) with constant-time auth token (-k /
+ *     QNX_HAM_AGENT_TOKEN), socket timeouts, SIGPIPE protection, and one-shot CLI (-c)
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
@@ -27,6 +28,7 @@
 #include <sys/procfs.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -39,6 +41,27 @@ typedef struct proc_snap {
     int   num_threads;
     int   fd_count;
 } proc_snap_t;
+
+static volatile sig_atomic_t g_running = 1;
+static char g_auth_token[128] = "";
+
+static void handle_sigterm(int sig) {
+    (void)sig;
+    g_running = 0;
+}
+
+static int consttime_eq(const char *a, const char *b) {
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    size_t max_len = la > lb ? la : lb;
+    unsigned char diff = (unsigned char)(la ^ lb);
+    for (size_t i = 0; i < max_len; ++i) {
+        unsigned char ca = i < la ? (unsigned char)a[i] : 0U;
+        unsigned char cb = i < lb ? (unsigned char)b[i] : 0U;
+        diff |= (unsigned char)(ca ^ cb);
+    }
+    return diff == 0U;
+}
 
 static int count_open_fds(pid_t pid) {
     /* Use native QNX microkernel ConnectServerInfo() syscall to count open FDs (non-side-channel coids) */
@@ -127,7 +150,7 @@ static void inspect_proc_by_basename(const char *target_base, proc_snap_t *snap)
     closedir(proc_dir);
 }
 
-static int read_file_compact(const char *path, char *buf, size_t sz, const char *fallback) {
+static int read_json_object_file(const char *path, char *buf, size_t sz, const char *fallback) {
     FILE *fp = fopen(path, "r");
     if (fp == NULL) {
         snprintf(buf, sz, "%s", fallback);
@@ -136,12 +159,20 @@ static int read_file_compact(const char *path, char *buf, size_t sz, const char 
     size_t n = fread(buf, 1, sz - 1, fp);
     fclose(fp);
     buf[n] = '\0';
-    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) {
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) {
         buf[--n] = '\0';
     }
-    if (n == 0) {
+    /* Guard against truncated or malformed client status files breaking STATUS JSON */
+    if (n < 2 || buf[0] != '{' || buf[n - 1] != '}') {
         snprintf(buf, sz, "%s", fallback);
         return -1;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)buf[i];
+        if (c < 0x20U) {
+            snprintf(buf, sz, "%s", fallback);
+            return -1;
+        }
     }
     return 0;
 }
@@ -186,10 +217,12 @@ static void inspect_ham_pair(proc_snap_t *daemon_snap, proc_snap_t *guardian_sna
         int nthreads = got_info ? (int)pinfo.num_threads : 0;
         proc_snap_t *dst = (nthreads > 1) ? daemon_snap : guardian_snap;
         dst->count++;
-        dst->pid = pid;
-        dst->ppid = got_info ? pinfo.parent : 0;
-        dst->num_threads = nthreads;
-        dst->fd_count = count_open_fds(pid);
+        if (dst->pid == 0 || pid > dst->pid) {
+            dst->pid = pid;
+            dst->ppid = got_info ? pinfo.parent : 0;
+            dst->num_threads = nthreads;
+            dst->fd_count = count_open_fds(pid);
+        }
     }
     closedir(proc_dir);
 }
@@ -217,7 +250,7 @@ static void build_status_json(char *out, size_t out_sz) {
     }
 
     char client_json[512];
-    read_file_compact("/tmp/aegis_client_status.json", client_json, sizeof(client_json), "null");
+    read_json_object_file("/tmp/aegis_client_status.json", client_json, sizeof(client_json), "null");
 
     char frame_json[256];
     if (got_frame) {
@@ -236,10 +269,10 @@ static void build_status_json(char *out, size_t out_sz) {
         snprintf(frame_json, sizeof(frame_json), "null");
     }
 
-    snprintf(
+    int written = snprintf(
         out,
         out_sz,
-        "{\"proc_ham\":%s,\"dev_mounted\":%s,"
+        "{\"proc_ham\":%s,\"dev_mounted\":%s,\"auth_enabled\":%s,"
         "\"ham\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
         "\"ham_guardian\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
         "\"sensor_rm\":{\"count\":%d,\"pid\":%d,\"ppid\":%d,\"threads\":%d,\"fds\":%d},"
@@ -248,6 +281,7 @@ static void build_status_json(char *out, size_t out_sz) {
         "\"frame\":%s,\"client_status\":%s}\n",
         proc_ham_present ? "true" : "false",
         dev_present ? "true" : "false",
+        g_auth_token[0] != '\0' ? "true" : "false",
         s_ham.count, (int)s_ham.pid, (int)s_ham.ppid, s_ham.num_threads, s_ham.fd_count,
         s_guard.count, (int)s_guard.pid, (int)s_guard.ppid, s_guard.num_threads, s_guard.fd_count,
         s_rm.count, (int)s_rm.pid, (int)s_rm.ppid, s_rm.num_threads, s_rm.fd_count,
@@ -256,14 +290,63 @@ static void build_status_json(char *out, size_t out_sz) {
         frame_json,
         client_json
     );
+    if (written < 0 || written >= (int)out_sz) {
+        snprintf(out, out_sz, "{\"ok\":false,\"error\":\"status_buffer_overflow\"}\n");
+    }
 }
 
-static void handle_command(const char *cmd, char *resp, size_t resp_sz) {
-    if (strncmp(cmd, "STATUS", 6) == 0) {
+static void handle_command(const char *raw_cmd, int from_tcp, char *resp, size_t resp_sz) {
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s", raw_cmd ? raw_cmd : "");
+    size_t len = strlen(buf);
+    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' ' || buf[len - 1] == '\t')) {
+        buf[--len] = '\0';
+    }
+
+    const char *cmd = buf;
+    int authenticated = !from_tcp;
+    if (from_tcp && g_auth_token[0] != '\0') {
+        if (strncmp(cmd, "AUTH ", 5) != 0) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unauthorized\"}\n");
+            return;
+        }
+        const char *tok_start = cmd + 5;
+        const char *space = strchr(tok_start, ' ');
+        if (space == NULL) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unauthorized\"}\n");
+            return;
+        }
+        size_t tok_len = (size_t)(space - tok_start);
+        if (tok_len == 0 || tok_len >= sizeof(g_auth_token)) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unauthorized\"}\n");
+            return;
+        }
+        char supplied[128];
+        memcpy(supplied, tok_start, tok_len);
+        supplied[tok_len] = '\0';
+        if (!consttime_eq(supplied, g_auth_token)) {
+            snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unauthorized\"}\n");
+            return;
+        }
+        authenticated = 1;
+        cmd = space + 1;
+        while (*cmd == ' ') {
+            cmd++;
+        }
+    }
+
+    if (strcmp(cmd, "STATUS") == 0) {
         build_status_json(resp, resp_sz);
         return;
     }
-    if (strncmp(cmd, "INJECT_SIGKILL", 14) == 0) {
+
+    /* Mutating chaos commands over TCP strictly require an auth token (-k / QNX_HAM_AGENT_TOKEN) */
+    if (from_tcp && !authenticated) {
+        snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"auth_token_required_for_tcp_inject\"}\n");
+        return;
+    }
+
+    if (strcmp(cmd, "INJECT_SIGKILL") == 0) {
         proc_snap_t s;
         inspect_proc_by_basename("aegis_sensor_rm", &s);
         if (s.pid <= 0) {
@@ -274,7 +357,7 @@ static void handle_command(const char *cmd, char *resp, size_t resp_sz) {
         snprintf(resp, resp_sz, "{\"ok\":%s,\"action\":\"SIGKILL\",\"target_pid\":%d}\n", rc == 0 ? "true" : "false", (int)s.pid);
         return;
     }
-    if (strncmp(cmd, "INJECT_SIGSEGV", 14) == 0) {
+    if (strcmp(cmd, "INJECT_SIGSEGV") == 0) {
         int fd = open(AEGIS_DEFAULT_MOUNT, O_RDONLY);
         if (fd < 0) {
             snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"cannot open telemetry device\"}\n");
@@ -285,7 +368,7 @@ static void handle_command(const char *cmd, char *resp, size_t resp_sz) {
         snprintf(resp, resp_sz, "{\"ok\":%s,\"action\":\"SIGSEGV_DEVCTL\",\"rc\":%d}\n", rc == EOK ? "true" : "false", rc);
         return;
     }
-    if (strncmp(cmd, "INJECT_DEADLOCK", 15) == 0) {
+    if (strcmp(cmd, "INJECT_DEADLOCK") == 0) {
         int fd = open(AEGIS_DEFAULT_MOUNT, O_RDONLY);
         if (fd < 0) {
             snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"cannot open telemetry device\"}\n");
@@ -296,7 +379,7 @@ static void handle_command(const char *cmd, char *resp, size_t resp_sz) {
         snprintf(resp, resp_sz, "{\"ok\":%s,\"action\":\"FREEZE_HEARTBEAT\",\"rc\":%d}\n", rc == EOK ? "true" : "false", rc);
         return;
     }
-    if (strncmp(cmd, "INJECT_KILL_HAM", 15) == 0) {
+    if (strcmp(cmd, "INJECT_KILL_HAM") == 0) {
         proc_snap_t s_ham, s_guard;
         inspect_ham_pair(&s_ham, &s_guard);
         if (s_ham.pid <= 0) {
@@ -317,7 +400,56 @@ static void handle_command(const char *cmd, char *resp, size_t resp_sz) {
     snprintf(resp, resp_sz, "{\"ok\":false,\"error\":\"unknown_command\"}\n");
 }
 
-static int serve_tcp(int port) {
+static ssize_t recv_line(int cfd, char *buf, size_t max_sz) {
+    size_t total = 0;
+    while (total + 1 < max_sz) {
+        ssize_t n = recv(cfd, buf + total, max_sz - 1 - total, 0);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (size_t)n;
+        if (memchr(buf, '\n', total) != NULL) {
+            break;
+        }
+    }
+    buf[total] = '\0';
+    return (ssize_t)total;
+}
+
+static void send_all(int cfd, const char *data, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(cfd, data + sent, len - sent, 0);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (n == 0) {
+            break;
+        }
+        sent += (size_t)n;
+    }
+}
+
+static int serve_tcp(const char *bind_ip, int port) {
+    signal(SIGPIPE, SIG_IGN);
+
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sigterm;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+
     int sfd = socket(AF_INET, SOCK_STREAM, 0);
     if (sfd < 0) {
         perror("socket");
@@ -329,7 +461,13 @@ static int serve_tcp(int port) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind_ip == NULL || strcmp(bind_ip, "0.0.0.0") == 0) {
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    } else if (inet_pton(AF_INET, bind_ip, &addr.sin_addr) != 1) {
+        fprintf(stderr, "ham_studio_agent: invalid bind address '%s'\n", bind_ip);
+        close(sfd);
+        return EXIT_FAILURE;
+    }
     addr.sin_port = htons((uint16_t)port);
 
     if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
@@ -342,10 +480,17 @@ static int serve_tcp(int port) {
         close(sfd);
         return EXIT_FAILURE;
     }
-    fprintf(stdout, "{\"event\":\"agent_listening\",\"port\":%d,\"pid\":%d}\n", port, (int)getpid());
+    fprintf(
+        stdout,
+        "{\"event\":\"agent_listening\",\"bind\":\"%s\",\"port\":%d,\"pid\":%d,\"auth_enabled\":%s}\n",
+        bind_ip ? bind_ip : "0.0.0.0",
+        port,
+        (int)getpid(),
+        g_auth_token[0] != '\0' ? "true" : "false"
+    );
     fflush(stdout);
 
-    for (;;) {
+    while (g_running) {
         int cfd = accept(sfd, NULL, NULL);
         if (cfd < 0) {
             if (errno == EINTR) {
@@ -353,13 +498,19 @@ static int serve_tcp(int port) {
             }
             break;
         }
+        /* Bound client I/O so stalled TCP connections cannot DoS the agent */
+        struct timeval tv;
+        tv.tv_sec = 3;
+        tv.tv_usec = 0;
+        setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
         char req[256];
-        ssize_t n = recv(cfd, req, sizeof(req) - 1, 0);
+        ssize_t n = recv_line(cfd, req, sizeof(req));
         if (n > 0) {
-            req[n] = '\0';
             char resp[2048];
-            handle_command(req, resp, sizeof(resp));
-            send(cfd, resp, strlen(resp), 0);
+            handle_command(req, 1, resp, sizeof(resp));
+            send_all(cfd, resp, strlen(resp));
         }
         close(cfd);
     }
@@ -369,11 +520,26 @@ static int serve_tcp(int port) {
 
 int main(int argc, char **argv) {
     int port = 5555;
+    const char *bind_ip = "0.0.0.0";
     const char *oneshot = NULL;
+
+    const char *env_tok = getenv("QNX_HAM_AGENT_TOKEN");
+    if (env_tok != NULL && env_tok[0] != '\0') {
+        snprintf(g_auth_token, sizeof(g_auth_token), "%s", env_tok);
+    }
+
     int opt;
-    while ((opt = getopt(argc, argv, "p:c:")) != -1) {
+    while ((opt = getopt(argc, argv, "p:b:k:c:")) != -1) {
         if (opt == 'p') {
-            port = atoi(optarg);
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end != optarg && *end == '\0' && v >= 1 && v <= 65535) {
+                port = (int)v;
+            }
+        } else if (opt == 'b') {
+            bind_ip = optarg;
+        } else if (opt == 'k') {
+            snprintf(g_auth_token, sizeof(g_auth_token), "%s", optarg);
         } else if (opt == 'c') {
             oneshot = optarg;
         }
@@ -381,9 +547,9 @@ int main(int argc, char **argv) {
 
     if (oneshot != NULL) {
         char resp[2048];
-        handle_command(oneshot, resp, sizeof(resp));
+        handle_command(oneshot, 0, resp, sizeof(resp));
         fputs(resp, stdout);
         return EXIT_SUCCESS;
     }
-    return serve_tcp(port);
+    return serve_tcp(bind_ip, port);
 }
