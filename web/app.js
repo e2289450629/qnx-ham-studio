@@ -1298,6 +1298,12 @@
   }
 
   function clearLiveDisplay(statusLabel = "OFFLINE", bannerMsg = "Connecting to live QNX 8.0 QEMU target (:5555)...") {
+    state.lastLiveHamTree = null;
+    state.lastLiveMultiSig = "";
+    if ($("live-multi-svg")) $("live-multi-svg").classList.add("hidden");
+    if (state.canvasView === "runtime" && $("topology-svg")) {
+      $("topology-svg").classList.remove("hidden");
+    }
     $("meta-ham").textContent = "PID -- | live awaiting target";
     $("meta-guardian").textContent = "PID -- | live awaiting target";
     $("meta-rm").textContent = "PID -- | live awaiting target";
@@ -1356,32 +1362,37 @@
     const ctrl = new AbortController();
     state.liveAbort = ctrl;
     state.livePollInFlight = true;
+    let retryImmediately = false;
     try {
       const res = await fetch("/api/live/status", { headers: apiHeaders(false), signal: ctrl.signal });
       if (epoch !== state.modeEpoch || state.mode !== "live") return;
       if (!res.ok) {
         let errDetail = "Live QEMU target (:5555) offline - switch to Replay or start QEMU";
+        let rawDetail = "";
         try {
           const errJson = await res.json();
+          rawDetail = String(errJson.detail || "");
           if (res.status === 401) {
-            errDetail = `Live target auth error (401): ${errJson.detail || "check --api-token / --agent-token"}`;
-          } else if (errJson.detail) {
-            errDetail = errJson.detail;
+            errDetail = `Live target auth error (401): ${rawDetail || "check --api-token / --agent-token"}`;
+          } else if (rawDetail) {
+            errDetail = rawDetail;
           }
         } catch (_) {}
         if (res.status === 401) {
-          sessionStorage.removeItem("qnx_ham_api_token");
           clearLiveDisplay("AUTH REQ", errDetail);
-          if (!state.liveAuthDismissed) {
-            const entered = await requestApiTokenDialog();
-            if (epoch !== state.modeEpoch || state.mode !== "live") return;
-            if (entered) {
-              sessionStorage.setItem("qnx_ham_api_token", entered);
-              state.livePollInFlight = false;
-              pollLiveTarget();
-              return;
+          const isAgentAuthErr = rawDetail.toLowerCase().includes("target agent error");
+          if (!isAgentAuthErr) {
+            sessionStorage.removeItem("qnx_ham_api_token");
+            if (!state.liveAuthDismissed) {
+              const entered = await requestApiTokenDialog();
+              if (epoch !== state.modeEpoch || state.mode !== "live") return;
+              if (entered) {
+                sessionStorage.setItem("qnx_ham_api_token", entered);
+                retryImmediately = true;
+                return;
+              }
+              state.liveAuthDismissed = true;
             }
-            state.liveAuthDismissed = true;
           }
           return;
         }
@@ -1469,6 +1480,9 @@
     } finally {
       if (state.liveAbort === ctrl) state.liveAbort = null;
       state.livePollInFlight = false;
+    }
+    if (retryImmediately && epoch === state.modeEpoch && state.mode === "live") {
+      pollLiveTarget();
     }
   }
 

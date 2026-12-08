@@ -11,8 +11,14 @@
  *
  * Copyright 2026 Xuliu Tang (Apache-2.0)
  */
-#if !defined(__QNX__) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
+#if defined(__QNX__)
+#  if !defined(_QNX_SOURCE) && !defined(_POSIX_C_SOURCE)
+#    define _QNX_SOURCE
+#  endif
+#else
+#  if !defined(_POSIX_C_SOURCE)
+#    define _POSIX_C_SOURCE 200809L
+#  endif
 #endif
 
 #include <errno.h>
@@ -46,6 +52,10 @@ static int test_recovery_cb(int fd, void *ctx) {
         return -1;
     }
     if (expected_fd != NULL && fd != *expected_fd) {
+        return -1;
+    }
+    /* Verify the preserved descriptor is actually live (returns EBADF if closed/dead) */
+    if (lseek(fd, 0, SEEK_CUR) == (off_t)-1) {
         return -1;
     }
     return 0;
@@ -171,6 +181,25 @@ int main(void) {
     TEST_CHECK(qnx_ha_read(&nrconn, buf, sizeof(buf) - 1, &rec) == 11);
     TEST_CHECK(qnx_ha_read(&nrconn, buf, sizeof(buf) - 1, &rec) == 0);
     qnx_ha_close(&nrconn);
+
+    /* 5d. Dead FD while recovery_pending==1 must trigger dup2() reopen instead of wedging forever */
+    qnx_ha_conn_t dconn;
+    int d_orig = qnx_ha_open(&dconn, tmp_file, O_RDONLY, 1, 2, 10);
+    TEST_CHECK(d_orig >= 0);
+    TEST_CHECK(qnx_ha_set_recovery_cb(&dconn, test_recovery_cb, &d_orig) == 0);
+    g_cb_force_fail = 1;
+    TEST_CHECK(qnx_ha_reopen(&dconn) == -1 && errno == EACCES);
+    TEST_CHECK(dconn.recovery_pending == 1);
+    g_cb_force_fail = 0;
+    /* Simulate RM dying again while recovery_pending is set: underlying descriptor becomes EBADF */
+    close(d_orig);
+    memset(buf, 0, sizeof(buf));
+    ssize_t ok_after_dead = qnx_ha_read(&dconn, buf, sizeof(buf) - 1, &rec);
+    TEST_CHECK(ok_after_dead == 11 && strcmp(buf, "QNX8-HA-OK\n") == 0);
+    TEST_CHECK(rec >= 1);
+    TEST_CHECK(qnx_ha_get_fd(&dconn) == d_orig);
+    TEST_CHECK(dconn.recovery_pending == 0 && dconn.recovery_cb_count == 1U);
+    qnx_ha_close(&dconn);
 
     /* 6. Verify qnx_ha_write() path */
     qnx_ha_conn_t wconn;

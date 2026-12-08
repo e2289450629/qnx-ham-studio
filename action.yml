@@ -60,27 +60,30 @@ runs:
         OUT_DIR: ${{ inputs.sarif-dir }}
       run: |
         set -uo pipefail
+        if [ -z "$OUT_DIR" ]; then
+          OUT_DIR="qnx-ham-reports"
+        fi
         mkdir -p "$OUT_DIR"
         STRICT_ARGS=()
-        if [ "$IN_STRICT" = "true" ]; then
+        if [ "$(printf '%s' "$IN_STRICT" | tr '[:upper:]' '[:lower:]')" = "true" ]; then
           STRICT_ARGS+=(--strict)
         fi
         RAN=0
         FAILED=0
         if [ -n "$IN_TOPOLOGY" ]; then
-          qnx-ham audit "$IN_TOPOLOGY" "${STRICT_ARGS[@]}" \
+          qnx-ham audit "$IN_TOPOLOGY" ${STRICT_ARGS[@]+"${STRICT_ARGS[@]}"} \
             --sarif "$OUT_DIR/topology-audit.sarif" \
             --junit "$OUT_DIR/topology-audit.xml" || FAILED=1
           RAN=1
         fi
         if [ -n "$IN_CPATH" ]; then
-          qnx-ham scan "$IN_CPATH" "${STRICT_ARGS[@]}" \
+          qnx-ham scan "$IN_CPATH" ${STRICT_ARGS[@]+"${STRICT_ARGS[@]}"} \
             --sarif "$OUT_DIR/c-scan.sarif" \
             --junit "$OUT_DIR/c-scan.xml" || FAILED=1
           RAN=1
         fi
         if [ -n "$IN_IMAGE" ]; then
-          qnx-ham check-image "$IN_IMAGE" "${STRICT_ARGS[@]}" \
+          qnx-ham check-image "$IN_IMAGE" ${STRICT_ARGS[@]+"${STRICT_ARGS[@]}"} \
             --sarif "$OUT_DIR/image-check.sarif" \
             --junit "$OUT_DIR/image-check.xml" || FAILED=1
           RAN=1

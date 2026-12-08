@@ -42,13 +42,27 @@ static _Atomic uint32_t g_seq = 0;
 static _Atomic uint32_t g_hb_count = 0;
 static _Atomic uint32_t g_config_gain = AEGIS_DEFAULT_CONFIG_GAIN;
 static uint32_t g_generation = 1;
-static uint32_t g_window_starts = 1;
+static _Atomic uint32_t g_window_starts = 1;
 static int64_t g_window_ts[128];
 static int g_window_ts_n = 0;
-static int g_armed_escalate = 0;
-static char g_last_read_json[256];
-static int g_last_read_len = 0;
+static _Atomic int g_armed_escalate = 0;
 static int g_ham_connected = 0;
+
+typedef struct aegis_ocb {
+    iofunc_ocb_t hdr;
+    char         read_buf[256];
+    int          read_len;
+} aegis_ocb_t;
+
+static IOFUNC_OCB_T *aegis_ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {
+    (void)ctp;
+    (void)attr;
+    return (IOFUNC_OCB_T *)calloc(1, sizeof(aegis_ocb_t));
+}
+
+static void aegis_ocb_free(IOFUNC_OCB_T *ocb) {
+    free(ocb);
+}
 static ham_entity_t *g_ehdl = NULL;
 static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_ham_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -154,7 +168,7 @@ static void append_event(const char *event, const char *detail) {
             (long)ts.tv_sec,
             (int)getpid(),
             (unsigned)g_generation,
-            (unsigned)g_window_starts
+            (unsigned)atomic_load(&g_window_starts)
         );
         fputs_json_escaped(fp, event ? event : "");
         fputs("\",\"detail\":\"", fp);
@@ -199,7 +213,7 @@ static void update_sliding_window_generation(void) {
     total_gen++;
     kept[kept_n++] = now_s;
     g_generation = total_gen;
-    g_window_starts = (uint32_t)kept_n;
+    atomic_store(&g_window_starts, (uint32_t)kept_n);
     g_window_ts_n = kept_n;
     for (int i = 0; i < kept_n; ++i) {
         g_window_ts[i] = kept[i];
@@ -324,7 +338,7 @@ static void attach_pulse_actions_locked(void) {
     if (g_notify_pid <= 0 || g_notify_chid < 0 || !g_enable_ham) {
         return;
     }
-    int escalate_next = ((int)g_window_starts > g_max_restarts);
+    int escalate_next = ((int)atomic_load(&g_window_starts) > g_max_restarts);
     ham_condition_t *c_death = ham_condition_handle(0, g_entity_name, "on_death", 0);
     if (c_death != NULL) {
         ham_action_t *old_p1 = ham_action_handle(0, g_entity_name, "on_death", "pulse_restarted", 0);
@@ -398,7 +412,7 @@ static void maybe_rearm_after_window_cooldown(void) {
     }
     int rearmed = 0;
     pthread_mutex_lock(&g_ham_mu);
-    if (g_armed_escalate && g_ehdl != NULL) {
+    if (atomic_load(&g_armed_escalate) && g_ehdl != NULL) {
         struct timespec now_ts;
         clock_gettime(CLOCK_MONOTONIC, &now_ts);
         int64_t now_s = (int64_t)now_ts.tv_sec;
@@ -410,10 +424,10 @@ static void maybe_rearm_after_window_cooldown(void) {
             }
         }
         g_window_ts_n = kept;
-        g_window_starts = (uint32_t)kept;
-        if ((int)g_window_starts <= g_max_restarts) {
+        atomic_store(&g_window_starts, (uint32_t)kept);
+        if (kept <= g_max_restarts) {
             if (arm_ham_conditions_locked() == 0) {
-                g_armed_escalate = 0;
+                atomic_store(&g_armed_escalate, 0);
                 rearmed = 1;
             }
         }
@@ -441,7 +455,7 @@ static void *heartbeat_worker(void *arg) {
         while (atomic_load(&g_running)) {
             /* Re-arm ham_action_restart() after window cooldown BEFORE dropping PROCMGR_AID_SPAWN */
             maybe_rearm_after_window_cooldown();
-            if (!abilities_dropped && !g_armed_escalate) {
+            if (!abilities_dropped && !atomic_load(&g_armed_escalate)) {
                 drop_unneeded_abilities();
                 abilities_dropped = 1;
             }
@@ -478,7 +492,8 @@ static void fill_frame(aegis_telemetry_frame_t *frame) {
 }
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
-    iofunc_ocb_t *iocb = (iofunc_ocb_t *)ocb;
+    aegis_ocb_t *aocb = (aegis_ocb_t *)ocb;
+    iofunc_ocb_t *iocb = &aocb->hdr;
     int status = iofunc_read_verify(ctp, msg, iocb, NULL);
     if (status != EOK) {
         return status;
@@ -486,12 +501,12 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
     }
-    if (iocb->offset == 0 || g_last_read_len <= 0) {
+    if (iocb->offset == 0 || aocb->read_len <= 0) {
         aegis_telemetry_frame_t frame;
         fill_frame(&frame);
         int len = snprintf(
-            g_last_read_json,
-            sizeof(g_last_read_json),
+            aocb->read_buf,
+            sizeof(aocb->read_buf),
             "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"PRIMARY\",\"sensor_milli\":%d,\"hb\":%u,\"config_gain\":%u}\n",
             (unsigned)frame.magic,
             (unsigned)frame.seq,
@@ -504,22 +519,23 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
         if (len < 0) {
             return EIO;
         }
-        if (len >= (int)sizeof(g_last_read_json)) {
-            len = (int)sizeof(g_last_read_json) - 1;
+        if (len >= (int)sizeof(aocb->read_buf)) {
+            len = (int)sizeof(aocb->read_buf) - 1;
         }
-        g_last_read_len = len;
+        aocb->read_len = len;
     }
-    if (iocb->offset >= g_last_read_len) {
+    if (iocb->offset >= aocb->read_len) {
         iocb->offset = 0;
+        aocb->read_len = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
     off_t prev_offset = iocb->offset;
-    size_t avail = (size_t)(g_last_read_len - prev_offset);
+    size_t avail = (size_t)(aocb->read_len - prev_offset);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
     iocb->offset += (off_t)nbytes;
-    /* Reply directly from persistent snapshot buffer (safe across chunked reads & prevents dangling stack iov) */
-    if (MsgReply(ctp->rcvid, (long)nbytes, g_last_read_json + prev_offset, nbytes) == -1) {
+    /* Reply directly from per-OCB snapshot buffer (safe across concurrent chunked reads & zero dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, aocb->read_buf + prev_offset, nbytes) == -1) {
         return errno;
     }
     return _RESMGR_NOREPLY;
@@ -664,7 +680,7 @@ static int io_devctl_handler(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB
                     0
                 );
                 /* Return entity state to prior state so subsequent faults can re-trigger */
-                int escalate_next = ((int)g_window_starts > g_max_restarts);
+                int escalate_next = ((int)atomic_load(&g_window_starts) > g_max_restarts);
                 (void)ham_entity_condition_state(
                     g_ehdl,
                     escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY,
@@ -736,7 +752,7 @@ static int arm_ham_conditions_locked(void) {
         return -1;
     }
 
-    int escalate_next = ((int)g_window_starts > g_max_restarts);
+    int escalate_next = ((int)atomic_load(&g_window_starts) > g_max_restarts);
 
     /* Remove stale conditions if re-attaching or updating pulse subscription */
     ham_condition_t *old_death = ham_condition_handle(0, g_entity_name, "on_death", 0);
@@ -843,7 +859,7 @@ static int arm_ham_conditions_locked(void) {
         ham_condition_handle_free(c_raise);
     }
 
-    g_armed_escalate = escalate_next;
+    atomic_store(&g_armed_escalate, escalate_next);
     ham_entity_condition_state(g_ehdl, escalate_next ? AEGIS_HSTATE_DEGRADED : AEGIS_HSTATE_HEALTHY, 0);
     return armed_death_ok ? 0 : -1;
 }
@@ -984,10 +1000,19 @@ int main(int argc, char **argv) {
     resmgr_connect_funcs_t connect_funcs;
     resmgr_io_funcs_t io_funcs;
     iofunc_attr_t attr;
+    iofunc_mount_t mount;
+    static iofunc_funcs_t ocb_funcs = {
+        .nfuncs = _IOFUNC_NFUNCS,
+        .ocb_calloc = aegis_ocb_calloc,
+        .ocb_free = aegis_ocb_free,
+    };
+    memset(&mount, 0, sizeof(mount));
+    mount.funcs = &ocb_funcs;
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     io_funcs.devctl = io_devctl_handler;
     iofunc_attr_init(&attr, S_IFNAM | 0660, 0, 0);
+    attr.mount = &mount;
 
     int resmgr_id = resmgr_attach(
         dpp,

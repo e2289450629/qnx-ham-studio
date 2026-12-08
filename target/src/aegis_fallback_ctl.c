@@ -28,8 +28,22 @@
 static volatile sig_atomic_t g_running = 1;
 static volatile uint32_t g_seq = 0;
 static char g_mount_path[256] = AEGIS_DEFAULT_MOUNT;
-static char g_last_read_json[256];
-static int g_last_read_len = 0;
+
+typedef struct aegis_fb_ocb {
+    iofunc_ocb_t hdr;
+    char         read_buf[256];
+    int          read_len;
+} aegis_fb_ocb_t;
+
+static IOFUNC_OCB_T *aegis_fb_ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {
+    (void)ctp;
+    (void)attr;
+    return (IOFUNC_OCB_T *)calloc(1, sizeof(aegis_fb_ocb_t));
+}
+
+static void aegis_fb_ocb_free(IOFUNC_OCB_T *ocb) {
+    free(ocb);
+}
 
 static int is_safe_abs_path(const char *s) {
     if (s == NULL || s[0] != '/' || strstr(s, "..") != NULL) {
@@ -101,7 +115,8 @@ static void fill_safe_frame(aegis_telemetry_frame_t *frame) {
 }
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
-    iofunc_ocb_t *iocb = (iofunc_ocb_t *)ocb;
+    aegis_fb_ocb_t *aocb = (aegis_fb_ocb_t *)ocb;
+    iofunc_ocb_t *iocb = &aocb->hdr;
     int status = iofunc_read_verify(ctp, msg, iocb, NULL);
     if (status != EOK) {
         return status;
@@ -109,12 +124,12 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
         return ENOSYS;
     }
-    if (iocb->offset == 0 || g_last_read_len <= 0) {
+    if (iocb->offset == 0 || aocb->read_len <= 0) {
         aegis_telemetry_frame_t frame;
         fill_safe_frame(&frame);
         int len = snprintf(
-            g_last_read_json,
-            sizeof(g_last_read_json),
+            aocb->read_buf,
+            sizeof(aocb->read_buf),
             "{\"magic\":%u,\"seq\":%u,\"pid\":%d,\"gen\":%u,\"mode\":\"SAFE_FALLBACK\",\"sensor_milli\":0,\"hb\":0,\"config_gain\":0}\n",
             (unsigned)frame.magic,
             (unsigned)frame.seq,
@@ -124,22 +139,23 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
         if (len < 0) {
             return EIO;
         }
-        if (len >= (int)sizeof(g_last_read_json)) {
-            len = (int)sizeof(g_last_read_json) - 1;
+        if (len >= (int)sizeof(aocb->read_buf)) {
+            len = (int)sizeof(aocb->read_buf) - 1;
         }
-        g_last_read_len = len;
+        aocb->read_len = len;
     }
-    if (iocb->offset >= g_last_read_len) {
+    if (iocb->offset >= aocb->read_len) {
         iocb->offset = 0;
+        aocb->read_len = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }
     off_t prev_offset = iocb->offset;
-    size_t avail = (size_t)(g_last_read_len - prev_offset);
+    size_t avail = (size_t)(aocb->read_len - prev_offset);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
     iocb->offset += (off_t)nbytes;
-    /* Reply directly from persistent snapshot buffer (safe across chunked reads & prevents dangling stack iov) */
-    if (MsgReply(ctp->rcvid, (long)nbytes, g_last_read_json + prev_offset, nbytes) == -1) {
+    /* Reply directly from per-OCB snapshot buffer (safe across concurrent chunked reads & zero dangling stack iov) */
+    if (MsgReply(ctp->rcvid, (long)nbytes, aocb->read_buf + prev_offset, nbytes) == -1) {
         return errno;
     }
     return _RESMGR_NOREPLY;
@@ -195,10 +211,19 @@ int main(int argc, char **argv) {
     resmgr_connect_funcs_t connect_funcs;
     resmgr_io_funcs_t io_funcs;
     iofunc_attr_t attr;
+    iofunc_mount_t mount;
+    static iofunc_funcs_t ocb_funcs = {
+        .nfuncs = _IOFUNC_NFUNCS,
+        .ocb_calloc = aegis_fb_ocb_calloc,
+        .ocb_free = aegis_fb_ocb_free,
+    };
+    memset(&mount, 0, sizeof(mount));
+    mount.funcs = &ocb_funcs;
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     io_funcs.devctl = io_devctl_handler;
     iofunc_attr_init(&attr, S_IFNAM | 0644, 0, 0);
+    attr.mount = &mount;
 
     int id = resmgr_attach(dpp, &rattr, g_mount_path, _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr);
     if (id == -1) {

@@ -618,9 +618,16 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
             deny_funcs.add(fn_name)
 
     for (fn_name, _params, _body, fn_off), calls_map, deny_pos in zip(funcs, fn_calls, fn_deny_pos):
-        if deny_pos is not None:
+        # Compute earliest spawn-denial site inside fn_name (either direct procmgr_ability or helper call)
+        deny_call_pos: int | None = deny_pos
+        for df in deny_funcs:
+            if df != fn_name and df in calls_map:
+                first_pos = calls_map[df][0]
+                if deny_call_pos is None or first_pos < deny_call_pos:
+                    deny_call_pos = first_pos
+        if deny_call_pos is not None:
             for rpos in calls_map.get("ham_action_restart", ()):
-                if deny_pos < rpos:
+                if deny_call_pos < rpos:
                     ln = _line_no(code, fn_off + rpos)
                     findings.append(
                         CScanFinding(
@@ -639,14 +646,6 @@ def scan_c_text(source_text: str, filename: str = "driver.c") -> CScanReport:
                         )
                     )
                     break
-        # Helper call ordering inside caller function
-        deny_call_pos: int | None = deny_pos
-        for df in deny_funcs:
-            if df != fn_name and df in calls_map:
-                first_pos = calls_map[df][0]
-                if deny_call_pos is None or first_pos < deny_call_pos:
-                    deny_call_pos = first_pos
-        if deny_call_pos is not None:
             for rf in restart_funcs:
                 if rf == fn_name or rf not in calls_map:
                     continue

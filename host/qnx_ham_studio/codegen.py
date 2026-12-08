@@ -203,6 +203,7 @@ def generate_resmgr_scaffold(spec: TopologySpec, entity: EntityConfig | None = N
 #include <ha/ham.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -227,12 +228,28 @@ def generate_resmgr_scaffold(spec: TopologySpec, entity: EntityConfig | None = N
 #define RM_WINDOW_SEC      {window_sec}
 #define GEN_STATE_FILE     "/tmp/" RM_ENTITY_NAME "_window_state.txt"
 
-static volatile sig_atomic_t g_running = 1;
-static volatile uint32_t g_seq = 0;
+static _Atomic sig_atomic_t g_running = 1;
+static _Atomic uint32_t g_seq = 0;
 static uint32_t g_generation = 1;
 static uint32_t g_window_starts = 1;
 static int g_ham_connected = 0;
 static ham_entity_t *g_ehdl = NULL;
+
+typedef struct rm_ocb {{
+    iofunc_ocb_t hdr;
+    char         read_buf[256];
+    int          read_len;
+}} rm_ocb_t;
+
+static IOFUNC_OCB_T *rm_ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {{
+    (void)ctp;
+    (void)attr;
+    return (IOFUNC_OCB_T *)calloc(1, sizeof(rm_ocb_t));
+}}
+
+static void rm_ocb_free(IOFUNC_OCB_T *ocb) {{
+    free(ocb);
+}}
 
 static void sleep_ms(int ms) {{
     if (ms <= 0) {{
@@ -241,7 +258,7 @@ static void sleep_ms(int ms) {{
     struct timespec req;
     req.tv_sec = (time_t)(ms / 1000);
     req.tv_nsec = (long)(ms % 1000) * 1000000L;
-    while (nanosleep(&req, &req) == -1 && errno == EINTR && g_running) {{
+    while (nanosleep(&req, &req) == -1 && errno == EINTR && atomic_load(&g_running)) {{
     }}
 }}
 
@@ -253,7 +270,7 @@ static void free_action_hdl(ham_action_t *a) {{
 
 static void handle_sig(int sig) {{
     (void)sig;
-    g_running = 0;
+    atomic_store(&g_running, 0);
 }}
 
 /* CLOCK_MONOTONIC sliding-window restart tracker so old crashes outside RM_WINDOW_SEC expire. */
@@ -307,7 +324,8 @@ static void update_sliding_window_generation(void) {{
 }}
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {{
-    iofunc_ocb_t *iocb = (iofunc_ocb_t *)ocb;
+    rm_ocb_t *rocb = (rm_ocb_t *)ocb;
+    iofunc_ocb_t *iocb = &rocb->hdr;
     int status = iofunc_read_verify(ctp, msg, iocb, NULL);
     if (status != EOK) {{
         return status;
@@ -315,34 +333,38 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {{
         return ENOSYS;
     }}
-    char text[256];
-    int len = snprintf(
-        text,
-        sizeof(text),
-        "{{\\"entity\\":\\"%s\\",\\"pid\\":%d,\\"gen\\":%u,\\"win_starts\\":%u,\\"seq\\":%u,\\"mode\\":\\"PRIMARY\\",\\"guardian\\":%d}}\\n",
-        RM_ENTITY_NAME,
-        (int)getpid(),
-        (unsigned)g_generation,
-        (unsigned)g_window_starts,
-        (unsigned)(++g_seq),
-        HAM_GUARDIAN_ENABLED
-    );
-    if (len < 0) {{
-        return EIO;
+    if (iocb->offset == 0 || rocb->read_len <= 0) {{
+        uint32_t seq = atomic_fetch_add(&g_seq, 1U) + 1U;
+        int len = snprintf(
+            rocb->read_buf,
+            sizeof(rocb->read_buf),
+            "{{\\"entity\\":\\"%s\\",\\"pid\\":%d,\\"gen\\":%u,\\"win_starts\\":%u,\\"seq\\":%u,\\"mode\\":\\"PRIMARY\\",\\"guardian\\":%d}}\\n",
+            RM_ENTITY_NAME,
+            (int)getpid(),
+            (unsigned)g_generation,
+            (unsigned)g_window_starts,
+            (unsigned)seq,
+            HAM_GUARDIAN_ENABLED
+        );
+        if (len < 0) {{
+            return EIO;
+        }}
+        if (len >= (int)sizeof(rocb->read_buf)) {{
+            len = (int)sizeof(rocb->read_buf) - 1;
+        }}
+        rocb->read_len = len;
     }}
-    if (len >= (int)sizeof(text)) {{
-        len = (int)sizeof(text) - 1;
-    }}
-    if (iocb->offset >= len) {{
+    if (iocb->offset >= rocb->read_len) {{
         iocb->offset = 0;
+        rocb->read_len = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }}
     off_t prev = iocb->offset;
-    size_t avail = (size_t)(len - prev);
+    size_t avail = (size_t)(rocb->read_len - prev);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
     iocb->offset += (off_t)nbytes;
-    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev, nbytes) == -1) {{
+    if (MsgReply(ctp->rcvid, (long)nbytes, rocb->read_buf + prev, nbytes) == -1) {{
         return errno;
     }}
     return _RESMGR_NOREPLY;
@@ -357,8 +379,8 @@ static void *heartbeat_thread(void *arg) {{
     int reg_rc = register_with_ham();
     (void)procmgr_ability(
         0,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_FORK,
         PROCMGR_AID_EOL
     );
     if (reg_rc != 0) {{
@@ -366,7 +388,7 @@ static void *heartbeat_thread(void *arg) {{
     }}
 #if RM_HB_ENABLED
     int period_ms = (int)(((uint64_t)RM_HB_INTERVAL_MS * 4ULL) / 5ULL);
-    while (g_running) {{
+    while (atomic_load(&g_running)) {{
         ham_heartbeat();
         sleep_ms(period_ms > 50 ? period_ms : 50);
     }}
@@ -455,9 +477,18 @@ int main(void) {{
     resmgr_connect_funcs_t connect_funcs;
     resmgr_io_funcs_t io_funcs;
     iofunc_attr_t attr;
+    iofunc_mount_t mount;
+    static iofunc_funcs_t ocb_funcs = {{
+        .nfuncs = _IOFUNC_NFUNCS,
+        .ocb_calloc = rm_ocb_calloc,
+        .ocb_free = rm_ocb_free,
+    }};
+    memset(&mount, 0, sizeof(mount));
+    mount.funcs = &ocb_funcs;
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     iofunc_attr_init(&attr, S_IFNAM | 0660, 0, 0);
+    attr.mount = &mount;
 
     int id = resmgr_attach(dpp, &rattr, RM_MOUNT_PATH, _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr);
     if (id == -1) {{
@@ -466,11 +497,17 @@ int main(void) {{
     }}
 
     pthread_t hb_tid = 0;
+    sigset_t block_set, old_set;
+    sigemptyset(&block_set);
+    sigaddset(&block_set, SIGTERM);
+    sigaddset(&block_set, SIGINT);
+    pthread_sigmask(SIG_BLOCK, &block_set, &old_set);
     int hb_started = (pthread_create(&hb_tid, NULL, heartbeat_thread, NULL) == 0);
+    pthread_sigmask(SIG_SETMASK, &old_set, NULL);
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) {{
-        g_running = 0;
+        atomic_store(&g_running, 0);
         if (hb_started) {{
             pthread_join(hb_tid, NULL);
         }}
@@ -478,7 +515,7 @@ int main(void) {{
         return EXIT_FAILURE;
     }}
 
-    while (g_running) {{
+    while (atomic_load(&g_running)) {{
         dispatch_context_t *next = dispatch_block(ctp);
         if (next == NULL) {{
             if (errno == EINTR) {{
@@ -535,13 +572,30 @@ def generate_fallback_scaffold(spec: TopologySpec, fb: EntityConfig) -> str:
 static volatile sig_atomic_t g_running = 1;
 static volatile uint32_t g_seq = 0;
 
+typedef struct fb_ocb {{
+    iofunc_ocb_t hdr;
+    char         read_buf[256];
+    int          read_len;
+}} fb_ocb_t;
+
+static IOFUNC_OCB_T *fb_ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {{
+    (void)ctp;
+    (void)attr;
+    return (IOFUNC_OCB_T *)calloc(1, sizeof(fb_ocb_t));
+}}
+
+static void fb_ocb_free(IOFUNC_OCB_T *ocb) {{
+    free(ocb);
+}}
+
 static void handle_sig(int sig) {{
     (void)sig;
     g_running = 0;
 }}
 
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {{
-    iofunc_ocb_t *iocb = (iofunc_ocb_t *)ocb;
+    fb_ocb_t *focb = (fb_ocb_t *)ocb;
+    iofunc_ocb_t *iocb = &focb->hdr;
     int status = iofunc_read_verify(ctp, msg, iocb, NULL);
     if (status != EOK) {{
         return status;
@@ -549,31 +603,34 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {{
         return ENOSYS;
     }}
-    char text[256];
-    int len = snprintf(
-        text,
-        sizeof(text),
-        "{{\\"entity\\":\\"%s\\",\\"pid\\":%d,\\"seq\\":%u,\\"mode\\":\\"SAFE_FALLBACK\\",\\"output\\":0}}\\n",
-        FB_ENTITY_NAME,
-        (int)getpid(),
-        (unsigned)(++g_seq)
-    );
-    if (len < 0) {{
-        return EIO;
+    if (iocb->offset == 0 || focb->read_len <= 0) {{
+        int len = snprintf(
+            focb->read_buf,
+            sizeof(focb->read_buf),
+            "{{\\"entity\\":\\"%s\\",\\"pid\\":%d,\\"seq\\":%u,\\"mode\\":\\"SAFE_FALLBACK\\",\\"output\\":0}}\\n",
+            FB_ENTITY_NAME,
+            (int)getpid(),
+            (unsigned)(++g_seq)
+        );
+        if (len < 0) {{
+            return EIO;
+        }}
+        if (len >= (int)sizeof(focb->read_buf)) {{
+            len = (int)sizeof(focb->read_buf) - 1;
+        }}
+        focb->read_len = len;
     }}
-    if (len >= (int)sizeof(text)) {{
-        len = (int)sizeof(text) - 1;
-    }}
-    if (iocb->offset >= len) {{
+    if (iocb->offset >= focb->read_len) {{
         iocb->offset = 0;
+        focb->read_len = 0;
         _IO_SET_READ_NBYTES(ctp, 0);
         return _RESMGR_NPARTS(0);
     }}
     off_t prev = iocb->offset;
-    size_t avail = (size_t)(len - prev);
+    size_t avail = (size_t)(focb->read_len - prev);
     size_t nbytes = msg->i.nbytes < avail ? (size_t)msg->i.nbytes : avail;
     iocb->offset += (off_t)nbytes;
-    if (MsgReply(ctp->rcvid, (long)nbytes, text + prev, nbytes) == -1) {{
+    if (MsgReply(ctp->rcvid, (long)nbytes, focb->read_buf + prev, nbytes) == -1) {{
         return errno;
     }}
     return _RESMGR_NOREPLY;
@@ -600,9 +657,18 @@ int main(void) {{
     resmgr_connect_funcs_t connect_funcs;
     resmgr_io_funcs_t io_funcs;
     iofunc_attr_t attr;
+    iofunc_mount_t mount;
+    static iofunc_funcs_t ocb_funcs = {{
+        .nfuncs = _IOFUNC_NFUNCS,
+        .ocb_calloc = fb_ocb_calloc,
+        .ocb_free = fb_ocb_free,
+    }};
+    memset(&mount, 0, sizeof(mount));
+    mount.funcs = &ocb_funcs;
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs, _RESMGR_IO_NFUNCS, &io_funcs);
     io_funcs.read = io_read_handler;
     iofunc_attr_init(&attr, S_IFNAM | 0644, 0, 0);
+    attr.mount = &mount;
 
     int id = resmgr_attach(dpp, &rattr, FB_MOUNT_PATH, _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr);
     if (id == -1) {{
@@ -613,9 +679,9 @@ int main(void) {{
     /* Least-privilege QNX 8.0 safe-hold lockdown */
     (void)procmgr_ability(
         0,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_FORK,
-        PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_PATHSPACE,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_SPAWN,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_FORK,
+        PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_PATHSPACE,
         PROCMGR_AID_EOL
     );
 

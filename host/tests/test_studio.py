@@ -1159,3 +1159,113 @@ def test_final_dual_audit_regressions(tmp_path: Path, capsys: pytest.CaptureFixt
     assert demo_json["ham_tree_bundle"]["report"]["passed"] is True
 
 
+def test_post_audit_round2_hardening_regressions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from fastapi.testclient import TestClient
+
+    from qnx_ham_studio.auditor import audit_topology
+    from qnx_ham_studio.c_scanner import scan_c_text
+    from qnx_ham_studio.codegen import generate_all_scaffold_files
+    from qnx_ham_studio.schema import load_topology_text
+    from qnx_ham_studio.server import create_app
+
+    gold_yaml = (REPO_ROOT / "topologies" / "telemetry-ha.yaml").read_text(encoding="utf-8")
+    ext_yaml = (REPO_ROOT / "topologies" / "blackbox-external-ha.yaml").read_text(encoding="utf-8")
+
+    # 1. Reserved entity & fallback IDs auto-repair without breaking client.target_entity or escalate_to
+    bad_rm = gold_yaml.replace("id: aegis_sensor_rm", "id: clean").replace("target_entity: aegis_sensor_rm", "target_entity: clean")
+    rep_rm = audit_topology(load_topology_text(bad_rm), bad_rm)
+    assert rep_rm.passed is False
+    rep_rm_after = audit_topology(load_topology_text(rep_rm.repaired_yaml), rep_rm.repaired_yaml)
+    assert rep_rm_after.passed is True and rep_rm_after.warning_count == 0
+
+    bad_fb = gold_yaml.replace("id: aegis_fallback_ctl", "id: all").replace("escalate_to: aegis_fallback_ctl", "escalate_to: all")
+    rep_fb = audit_topology(load_topology_text(bad_fb), bad_fb)
+    assert rep_fb.passed is False
+    rep_fb_after = audit_topology(load_topology_text(rep_fb.repaired_yaml), rep_fb.repaired_yaml)
+    assert rep_fb_after.passed is True and rep_fb_after.warning_count == 0
+
+    # Entity colliding with generated external <id>_supervisor is caught by auditor and repaired cleanly
+    coll_ext = ext_yaml.replace("id: vendor_imu_safe_hold", "id: vendor_imu_daemon_supervisor").replace(
+        "escalate_to: vendor_imu_safe_hold", "escalate_to: vendor_imu_daemon_supervisor"
+    )
+    rep_ext = audit_topology(load_topology_text(coll_ext), coll_ext)
+    assert rep_ext.passed is False and "HAM005" in {f.rule_id for f in rep_ext.findings}
+    rep_ext_after = audit_topology(load_topology_text(rep_ext.repaired_yaml), rep_ext.repaired_yaml)
+    assert rep_ext_after.passed is True
+    assert generate_all_scaffold_files(load_topology_text(rep_ext.repaired_yaml))
+
+    # 2. CLI generate catches ValueError cleanly instead of crashing with traceback
+    bad_path = tmp_path / "reserved.yaml"
+    bad_path.write_text(bad_rm, encoding="utf-8")
+    rc_gen = cli_main(["generate", str(bad_path), "--out", str(tmp_path / "out")])
+    assert rc_gen == 1
+    assert "collides" in capsys.readouterr().err
+
+    # 3. QNXC010 catches helper-dropped PROCMGR_AID_SPAWN before direct ham_action_restart()
+    c_helper_deny = """
+#include <ha/ham.h>
+#include <sys/procmgr.h>
+static void drop_privs(void) {
+    procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_AOP_DENY | PROCMGR_AID_SPAWN, PROCMGR_AID_EOL);
+}
+int main(void) {
+    drop_privs();
+    ham_condition_t *c = ham_condition(ehdl, CONDDEATH, "on_death", 0);
+    ham_action_restart(c, "restart", "/system/bin/rm", 0);
+    return 0;
+}
+"""
+    rep_c10 = scan_c_text(c_helper_deny, "helper_deny.c")
+    assert "QNXC010" in {f.rule_id for f in rep_c10.findings}
+
+    # 4. Server DNS-rebinding Host/Origin defense + /api/synthesize Origin enforcement
+    app_no_tok = create_app(repo_root=REPO_ROOT, mode="replay", api_token="")
+    tc = TestClient(app_no_tok)
+    assert (
+        tc.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            headers={"Host": "rebind.attacker.example:8080", "Origin": "http://rebind.attacker.example:8080"},
+        ).status_code
+        == 403
+    )
+    assert (
+        tc.get(
+            "/api/live/status",
+            headers={"Host": "rebind.attacker.example:8080"},
+        ).status_code
+        == 403
+    )
+    assert (
+        tc.post(
+            "/api/synthesize",
+            json={"prompt": "automotive radar"},
+            headers={"Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+    assert (
+        tc.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            headers={"Host": "127.0.0.1:8080", "Origin": "http://127.0.0.1:8080"},
+        ).status_code
+        == 200
+    )
+
+    # 5. Generated scaffolds match target/src hardening (NONROOT|LOCK, per-OCB snapshot, pthread_sigmask)
+    files_gold = generate_all_scaffold_files(load_topology_text(gold_yaml))
+    assert "PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK" in files_gold["aegis_sensor_rm.c"]
+    assert "PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK" in files_gold["aegis_fallback_ctl.c"]
+    assert "pthread_sigmask" in files_gold["aegis_sensor_rm.c"]
+    assert "rm_ocb_calloc" in files_gold["aegis_sensor_rm.c"]
+    assert "fb_ocb_calloc" in files_gold["aegis_fallback_ctl.c"]
+
+    # 6. action.yml Bash 3.2 set -u safety & SKILL.md command parity
+    act_yml = (REPO_ROOT / "action.yml").read_text(encoding="utf-8")
+    assert '${STRICT_ARGS[@]+"${STRICT_ARGS[@]}"}' in act_yml
+    skill_md = (REPO_ROOT / "skills" / "qnx-ham" / "SKILL.md").read_text(encoding="utf-8")
+    assert "qnx-ham run-proof" in skill_md and "qnx-ham export-demo" in skill_md
+
+
+

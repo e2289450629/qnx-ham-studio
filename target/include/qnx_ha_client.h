@@ -16,6 +16,16 @@
 #ifndef QNX_HA_CLIENT_H
 #define QNX_HA_CLIENT_H
 
+#if defined(__QNX__)
+#  if !defined(_QNX_SOURCE) && !defined(_POSIX_C_SOURCE)
+#    define _QNX_SOURCE
+#  endif
+#else
+#  if !defined(_POSIX_C_SOURCE)
+#    define _POSIX_C_SOURCE 200809L
+#  endif
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -243,6 +253,9 @@ static inline int qnx_ha_reopen_locked(qnx_ha_conn_t *conn) {
  * Enforce the post-recovery calibration contract before issuing business I/O:
  * if a prior reopen succeeded on dup2() but recovery_cb() failed, block normal
  * I/O until recovery_cb() completes cleanly on the preserved descriptor.
+ * If the preserved descriptor itself died again while recovery was pending
+ * (recoverable errno such as EBADF/ESRCH/EPIPE), trigger open()+dup2() reopen
+ * so the connection cannot wedge permanently.
  */
 static inline int qnx_ha_ensure_recovered_locked(qnx_ha_conn_t *conn, int *recovered_out) {
     if (!conn->recovery_pending) {
@@ -261,9 +274,20 @@ static inline int qnx_ha_ensure_recovered_locked(qnx_ha_conn_t *conn, int *recov
         }
         return 0;
     }
-    if (errno == 0) {
-        errno = EIO;
+    int cb_err = (errno != 0) ? errno : EIO;
+    if (conn->enable_recovery && qnx_ha_is_recoverable_errno(cb_err)) {
+        int attempts = qnx_ha_reopen_locked(conn);
+        if (attempts >= 0) {
+            if (recovered_out != NULL && *recovered_out == 0) {
+                *recovered_out = attempts;
+            }
+            return 0;
+        }
+        if (errno != 0) {
+            cb_err = errno;
+        }
     }
+    errno = cb_err;
     return -1;
 }
 
@@ -332,7 +356,7 @@ static inline ssize_t qnx_ha_read(
         errno = err;
         return -1;
     }
-    int total_attempts = 0;
+    int total_attempts = (recovered_out != NULL) ? *recovered_out : 0;
     for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
@@ -410,7 +434,7 @@ static inline ssize_t qnx_ha_write(
         errno = err;
         return -1;
     }
-    int total_attempts = 0;
+    int total_attempts = (recovered_out != NULL) ? *recovered_out : 0;
     for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
@@ -480,7 +504,7 @@ static inline int qnx_ha_devctl(
         return rc;
     }
 
-    int total_attempts = 0;
+    int total_attempts = (recovered_out != NULL) ? *recovered_out : 0;
     for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {
@@ -554,7 +578,7 @@ static inline long qnx_ha_msgsend(
         errno = err;
         return -1;
     }
-    int total_attempts = 0;
+    int total_attempts = (recovered_out != NULL) ? *recovered_out : 0;
     for (int round = 0; round < 2; ++round) {
         int attempts = qnx_ha_reopen_locked(conn);
         if (attempts < 0) {

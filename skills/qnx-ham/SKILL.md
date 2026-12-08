@@ -57,18 +57,30 @@ All commands run via `python -m qnx_ham_studio.cli` (or `qnx-ham` once installed
    ```
    - Validates recorded QNX 8.0 120-trial + 2-RM fault-injection runs AND verifies every digest in `SHA256SUMS.txt`.
 
-8. **Launch Interactive Workbench, MCP HTTP, & A2A Discovery Server**
+8. **Run Live QNX OS 8.0 QEMU Proof Suite**
+   ```bash
+   qnx-ham run-proof --trials 10 --vm-dir ~/qnx-vm/qnx800-ham-qemu --out evidence/qnx800-x86_64-qemu
+   ```
+   - Boots a prepared QNX OS 8.0 QEMU guest, executes all 120 baseline/managed fault trials + 15 microkernel checks + 2-RM ADAS isolation proof, and writes a fresh `SHA256SUMS.txt`-sealed evidence bundle.
+
+9. **Launch Interactive Workbench, MCP HTTP, & A2A Discovery Server**
    ```bash
    qnx-ham serve --mode replay --port 8080
    ```
    - Serves the Avionics Telemetry Console (`/`), `/llms.txt`, `/.well-known/agent.json`, `POST /mcp`, `/api/live/kill-entity`, `/api/check-image`, and `/openapi.json`.
    - Binding to non-loopback addresses requires `--api-token` (or `QNX_HAM_API_TOKEN`).
 
-9. **Run Stdio Model Context Protocol (MCP) Server**
-   ```bash
-   qnx-ham mcp
-   ```
-   - Exposes `audit_topology`, `scan_c_source`, `check_qnx_image`, `generate_scaffold`, `synthesize_topology`, and `get_proof_evidence` tools plus topology/evidence resources over newline-delimited JSON-RPC 2.0.
+10. **Run Stdio Model Context Protocol (MCP) Server**
+    ```bash
+    qnx-ham mcp
+    ```
+    - Exposes `audit_topology`, `scan_c_source`, `check_qnx_image`, `generate_scaffold`, `synthesize_topology`, and `get_proof_evidence` tools plus topology/evidence resources over newline-delimited JSON-RPC 2.0.
+
+11. **Export Zero-Backend Static GitHub Pages Workbench Demo**
+    ```bash
+    qnx-ham export-demo --out docs/demo
+    ```
+    - Generates a self-contained zero-backend static bundle (`index.html`, `app.js`, `styles.css`, `demo-data.json`, `.md`/`.xml` downloadable reports, `.nojekyll`) ready for GitHub Pages.
 
 ## Compliance Guardrail (Mandatory)
 - NEVER emit, fabricate, or publish QNX RTOS performance latency benchmarks or OS-vs-OS timing comparisons (QNX Non-Commercial License v7 Section 4.6(i)).

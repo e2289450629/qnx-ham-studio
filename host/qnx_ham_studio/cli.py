@@ -112,8 +112,15 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_generate(args: argparse.Namespace) -> int:
     path = Path(args.topology)
-    spec = load_topology(path)
-    written = write_scaffold(spec, args.out)
+    if not path.is_file():
+        print(f"Error: topology file not found: {path}", file=sys.stderr)
+        return 2
+    try:
+        spec = load_topology(path)
+        written = write_scaffold(spec, args.out)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         print(json.dumps({k: str(v) for k, v in written.items()}, indent=2))
     else:

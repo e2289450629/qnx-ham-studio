@@ -141,18 +141,33 @@ def _verify_api_token(request: Request, expected_token: str) -> None:
         raise HTTPException(status_code=401, detail="Valid X-API-Key or Authorization Bearer token required.")
 
 
-def _verify_origin_if_present(request: Request) -> None:
-    """Enforce MCP 2025-03-26 Streamable HTTP Origin validation (blocks cross-origin browser CSRF while allowing CLI)."""
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _verify_origin_if_present(request: Request, api_token: str = "") -> None:
+    """Enforce MCP 2025-03-26 Streamable HTTP Origin + DNS-rebinding Host validation."""
+    from urllib.parse import urlparse
+
+    parsed_req = urlparse(str(request.base_url))
+    req_host = (parsed_req.hostname or "").lower()
+    is_testclient = bool(request.client and request.client.host == "testclient" and req_host == "testserver")
+
+    # In unauthenticated loopback-only mode, reject non-loopback Host headers (DNS rebinding defense)
+    if not api_token and not is_testclient and req_host not in _LOOPBACK_HOSTS:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Rejected non-loopback Host header {req_host!r} in unauthenticated loopback mode.",
+        )
+
     origin = request.headers.get("origin", "").strip()
     if not origin:
         return
-    from urllib.parse import urlparse
 
     parsed_origin = urlparse(origin)
-    parsed_req = urlparse(str(request.base_url))
-    allowed_hosts = {"127.0.0.1", "localhost", "::1"}
-    if parsed_req.hostname:
-        allowed_hosts.add(parsed_req.hostname.lower())
+    allowed_hosts = set(_LOOPBACK_HOSTS)
+    # Only allow dynamic Host-derived Origin when an explicit API token is enforced (remote deployments)
+    if api_token and req_host:
+        allowed_hosts.add(req_host)
     if parsed_origin.scheme not in ("http", "https") or (parsed_origin.hostname or "").lower() not in allowed_hosts:
         raise HTTPException(status_code=403, detail=f"Rejected untrusted cross-origin request from {origin!r}.")
 
@@ -360,7 +375,7 @@ def create_app(
 
     @app.post("/mcp", tags=["Discovery"], summary="Model Context Protocol (MCP) Streamable HTTP JSON-RPC 2.0 endpoint")
     async def mcp_http_endpoint(request: Request) -> Response:
-        _verify_origin_if_present(request)
+        _verify_origin_if_present(request, state["api_token"])
         ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
             raise HTTPException(status_code=415, detail="MCP Streamable HTTP endpoint requires Content-Type: application/json.")
@@ -490,6 +505,7 @@ def create_app(
 
     @app.post("/api/synthesize", tags=["Topologies"], summary="Synthesize a validated QNX 8.0 HA topology from natural language")
     def api_synthesize(req: SynthesizeRequest, request: Request) -> dict[str, Any]:
+        _verify_origin_if_present(request, state["api_token"])
         _verify_api_token(request, state["api_token"])
         if not req.prompt.strip():
             raise HTTPException(status_code=400, detail="Prompt must not be empty.")
@@ -549,7 +565,7 @@ def create_app(
 
     @app.get("/api/live/status", tags=["Live Target"], summary="Poll live QNX 8.0 QEMU target microkernel state")
     def api_live_status(request: Request) -> dict[str, Any]:
-        _verify_origin_if_present(request)
+        _verify_origin_if_present(request, state["api_token"])
         _verify_api_token(request, state["api_token"])
         try:
             res = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "STATUS", state["agent_token"])
@@ -563,7 +579,7 @@ def create_app(
 
     @app.get("/api/live/ham-tree", tags=["Live Target"], summary="Introspect live QNX 8.0 /proc/ham tree and reverse-export YAML")
     def api_live_ham_tree(request: Request) -> dict[str, Any]:
-        _verify_origin_if_present(request)
+        _verify_origin_if_present(request, state["api_token"])
         _verify_api_token(request, state["api_token"])
         try:
             tree = _send_live_agent_cmd(state["qemu_host"], state["qemu_port"], "INSPECT_HAM", state["agent_token"])
@@ -580,7 +596,7 @@ def create_app(
 
     @app.post("/api/live/inject", tags=["Live Target"], summary="Dispatch an authenticated chaos fault command to the live QNX 8.0 target")
     def api_live_inject(req: InjectRequest, request: Request) -> dict[str, Any]:
-        _verify_origin_if_present(request)
+        _verify_origin_if_present(request, state["api_token"])
         _verify_api_token(request, state["api_token"])
         allowed = {
             "sigkill": "INJECT_SIGKILL",
@@ -602,7 +618,7 @@ def create_app(
 
     @app.post("/api/live/kill-entity", tags=["Live Target"], summary="Send SIGKILL to any /proc/ham discovered entity by name")
     def api_live_kill_entity(req: KillEntityRequest, request: Request) -> dict[str, Any]:
-        _verify_origin_if_present(request)
+        _verify_origin_if_present(request, state["api_token"])
         _verify_api_token(request, state["api_token"])
         ename = req.entity_name
         if not _SAFE_ENTITY_RE.match(ename):

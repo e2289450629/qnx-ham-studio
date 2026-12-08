@@ -103,12 +103,30 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
             )
         )
 
+    reserved_ids = {"all", "clean", "Makefile", "ham_generated_config", "qnx_ha_client", "launch_qnx_ham"}
+    external_supervisor_ids = {
+        f"{e.id}_supervisor" for e in spec.entities if e.kind != "fallback" and not e.self_attach
+    }
+    all_orig_client_ids = {c.id for c in spec.clients}
+    all_orig_names = {e.name for e in spec.entities}
+
     fallback_candidates = [e.id for e in spec.entities if e.kind == "fallback"]
     claimed_fallbacks: set[str] = set()
     seen_ids: set[str] = set()
     seen_names: set[str] = set()
     used_repaired_ids: set[str] = set()
     used_repaired_names: set[str] = set()
+    id_renames: dict[str, str] = {}
+
+    def _pick_unique_entity_id(base_id: str, suffix_seed: str) -> str:
+        forbidden = used_repaired_ids | set(entities) | reserved_ids | external_supervisor_ids | all_orig_client_ids
+        cand = f"{base_id[: max(1, 64 - len(suffix_seed))]}{suffix_seed}"
+        counter = 1
+        while cand in forbidden:
+            counter += 1
+            ext = f"{suffix_seed}_{counter}"
+            cand = f"{base_id[: max(1, 64 - len(ext))]}{ext}"
+        return cand
 
     def _pick_fallback(desired_mount: str | None) -> str | None:
         if not fallback_candidates:
@@ -127,15 +145,7 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         rep_ent = rep_entity_list[idx]
 
         if ent.id in seen_ids:
-            suffix = f"_{idx}"
-            base = ent.id[: max(1, 64 - len(suffix))]
-            new_id = f"{base}{suffix}"
-            counter = 1
-            while new_id in used_repaired_ids or new_id in entities:
-                counter += 1
-                suffix = f"_{idx}_{counter}"
-                base = ent.id[: max(1, 64 - len(suffix))]
-                new_id = f"{base}{suffix}"
+            new_id = _pick_unique_entity_id(ent.id, f"_{idx}")
             findings.append(
                 AuditFinding(
                     rule_id="HAM005",
@@ -150,10 +160,29 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
             rep_ent["id"] = new_id
             if rep_ent.get("name") == ent.id:
                 rep_ent["name"] = new_id
+        elif ent.id in reserved_ids or ent.id in external_supervisor_ids:
+            new_id = _pick_unique_entity_id(ent.id, "_svc")
+            reason = (
+                "collides with reserved Makefile or generated header targets"
+                if ent.id in reserved_ids
+                else "collides with a generated external supervisor binary (<entity>_supervisor)"
+            )
+            findings.append(
+                AuditFinding(
+                    rule_id="HAM005",
+                    severity="ERROR",
+                    path=f"{epath}.id",
+                    title="Entity id collides with a reserved build or supervisor identifier",
+                    detail=f"Entity id '{ent.id}' {reason}.",
+                    qnx_api_ref="qnx-ham generate Makefile",
+                    suggested_fix=f"Rename entity id to '{new_id}'.",
+                )
+            )
+            rep_ent["id"] = new_id
+            id_renames[ent.id] = new_id
         seen_ids.add(ent.id)
         used_repaired_ids.add(rep_ent["id"])
 
-        all_orig_names = {e.name for e in spec.entities}
         if (ent.name in seen_names or rep_ent["name"] in used_repaired_names):
             counter = 0
             suffix = f"_{idx}"
@@ -419,31 +448,31 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
                     elif desired_mount:
                         claimed_fallbacks.add(target_fb.id)
 
+    # Propagate renamed entity IDs into escalate_to links so repaired_yaml remains referentially intact
+    if id_renames:
+        for rep_e in rep_entity_list:
+            rec_map = rep_e.get("recovery") or {}
+            for cond_key in ("on_abnormal_death", "on_heartbeat_missed"):
+                cond_obj = rec_map.get(cond_key)
+                if isinstance(cond_obj, dict) and cond_obj.get("escalate_to") in id_renames:
+                    cond_obj["escalate_to"] = id_renames[cond_obj["escalate_to"]]
+
     # Client rules: HAM005 (id collision) / HAM006 / HAM011 / HAM012
-    reserved_ids = {"all", "clean", "Makefile", "ham_generated_config", "qnx_ha_client", "launch_qnx_ham"}
-    taken_target_ids = set(used_repaired_ids) | {
-        f"{e.id}_supervisor" for e in spec.entities if e.kind != "fallback" and not e.self_attach
+    taken_target_ids = {e["id"] for e in rep_entity_list} | {
+        f"{e['id']}_supervisor" for e in rep_entity_list if e.get("kind") != "fallback" and not e.get("self_attach", True)
     }
-    for idx, ent in enumerate(spec.entities):
-        if ent.id in reserved_ids:
-            findings.append(
-                AuditFinding(
-                    rule_id="HAM005",
-                    severity="ERROR",
-                    path=f"entities[{idx}].id",
-                    title="Entity id uses a reserved build/scaffold identifier",
-                    detail=f"Entity id '{ent.id}' collides with reserved Makefile or generated header targets.",
-                    qnx_api_ref="qnx-ham generate Makefile",
-                    suggested_fix=f"Rename entity id to '{ent.id}_svc'.",
-                )
-            )
-            repaired["entities"][idx]["id"] = f"{ent.id}_svc"
     seen_client_ids: set[str] = set()
     for idx, client in enumerate(spec.clients):
         cpath = f"clients[{idx}] ({client.id})"
         rep_client = repaired["clients"][idx]
         if client.id in reserved_ids or client.id in taken_target_ids or client.id in seen_client_ids:
-            fixed_cid = f"{client.id[:56]}_cli_{idx}"
+            suffix = f"_cli_{idx}"
+            fixed_cid = f"{client.id[: max(1, 64 - len(suffix))]}{suffix}"
+            counter = 1
+            while fixed_cid in reserved_ids or fixed_cid in taken_target_ids or fixed_cid in seen_client_ids or fixed_cid in all_orig_client_ids:
+                counter += 1
+                suffix = f"_cli_{idx}_{counter}"
+                fixed_cid = f"{client.id[: max(1, 64 - len(suffix))]}{suffix}"
             findings.append(
                 AuditFinding(
                     rule_id="HAM005",
@@ -462,6 +491,8 @@ def audit_topology(spec: TopologySpec, original_yaml: str | None = None) -> Audi
         seen_client_ids.add(client.id)
         taken_target_ids.add(rep_client["id"])
         target_ent = entities.get(client.target_entity)
+        if rep_client.get("target_entity") in id_renames:
+            rep_client["target_entity"] = id_renames[rep_client["target_entity"]]
 
         if target_ent is None:
             findings.append(
