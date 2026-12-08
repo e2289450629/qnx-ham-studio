@@ -1017,10 +1017,11 @@ def test_final_dual_audit_regressions(tmp_path: Path, capsys: pytest.CaptureFixt
 
     # 2. LICENSE canonical Apache-2.0 text intact
     lic = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
-    assert "under no legal theory" in lic
-    assert "legal Space" not in lic
-    assert "construed as modifying the License." in lic
-    assert "construed as construed as" not in lic
+    lic_norm = " ".join(lic.split())
+    assert "under no legal theory" in lic_norm
+    assert "legal Space" not in lic_norm
+    assert "construed as modifying the License." in lic_norm
+    assert "construed as construed as" not in lic_norm
 
     # 3. IFS checker catches dangling libham.so -> libham.so.2 symlink when libham.so.2 binary is missing
     dangling_ifs = (
